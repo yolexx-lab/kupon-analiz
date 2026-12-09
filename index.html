@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kupon Analiz</title>
+<style>
+  :root {
+    color-scheme: light;
+    --sayfa: #f6f6f4; --yuzey: #ffffff; --yuzey-2: #f1f1ee;
+    --murekkep: #191919; --murekkep-2: #5f5f5f; --murekkep-3: #8a8a8a;
+    --cizgi: #e7e7e7; --eksen: #c2c2c2; --kenar: rgba(11, 11, 11, 0.10);
+    --vurgu: #257de0; --vurgu-yazi: #1b64be; --vurgu-zemin: rgba(37, 125, 224, 0.09);
+    --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
+    --iyi: #0aac23; --iyi-yazi: #006c10; --kotu: #dc3c3d; --kotu-yazi: #c43233; --notr: #9c9c9c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --sayfa: #0b0b0b; --yuzey: #191919; --yuzey-2: #232323;
+      --murekkep: #efefef; --murekkep-2: #a3a3a3; --murekkep-3: #7d7d7d;
+      --cizgi: #303030; --eksen: #474747; --kenar: rgba(255, 255, 255, 0.10);
+      --vurgu: #338ced; --vurgu-yazi: #6aabf1; --vurgu-zemin: rgba(51, 140, 237, 0.15);
+      --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
+      --iyi: #0aac23; --iyi-yazi: #53c556; --kotu: #dc3c3d; --kotu-yazi: #f07a7b; --notr: #6f6f6f;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --sayfa: #0b0b0b; --yuzey: #191919; --yuzey-2: #232323;
+    --murekkep: #efefef; --murekkep-2: #a3a3a3; --murekkep-3: #7d7d7d;
+    --cizgi: #303030; --eksen: #474747; --kenar: rgba(255, 255, 255, 0.10);
+    --vurgu: #338ced; --vurgu-yazi: #6aabf1; --vurgu-zemin: rgba(51, 140, 237, 0.15);
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
+    --iyi: #0aac23; --iyi-yazi: #53c556; --kotu: #dc3c3d; --kotu-yazi: #f07a7b; --notr: #6f6f6f;
+  }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--sayfa); color: var(--murekkep);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  button, input, select { font: inherit; color: inherit; }
+  h2 { font-size: 20px; margin: 2px 0 6px; }
+  h3 { font-size: 16px; margin: 26px 0 8px; }
+  .soluk { color: var(--murekkep-2); }
+  .kucuk { font-size: 13px; }
+
+  /* Üst kısım ve sekmeler */
+  .ust { max-width: 1240px; margin: 0 auto; padding: 22px 16px 0; }
+  .baslik h1 { font-size: 26px; line-height: 1.2; margin: 0; letter-spacing: -0.01em; }
+  .baslik p { margin: 4px 0 0; color: var(--murekkep-2); font-size: 13px; }
+  .sekmeler { display: flex; gap: 2px; margin-top: 14px; border-bottom: 1px solid var(--cizgi);
+              overflow-x: auto; scrollbar-width: none; }
+  .sekmeler button { background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px;
+                     padding: 10px 14px; color: var(--murekkep-2); cursor: pointer; white-space: nowrap; }
+  .sekmeler button:hover { color: var(--murekkep); }
+  .sekmeler button[aria-selected="true"] { color: var(--murekkep); border-bottom-color: var(--murekkep); font-weight: 600; }
+
+  .duzen { max-width: 1240px; margin: 0 auto; padding: 18px 16px 24px; display: grid;
+           grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
+  main { min-width: 0; }
+  .aciklama { color: var(--murekkep-2); margin: 0 0 16px; max-width: 72ch; }
+
+  /* Çipler ve form alanları */
+  .cipler { display: flex; flex-wrap: wrap; gap: 6px; }
+  .cip { border: 1px solid var(--kenar); background: var(--yuzey); border-radius: 999px; padding: 6px 12px;
+         cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+  .cip:hover { border-color: var(--eksen); }
+  .cip[aria-pressed="true"] { background: var(--murekkep); color: var(--yuzey); border-color: var(--murekkep); }
+  .cip .say { font-size: 12px; opacity: .65; font-variant-numeric: tabular-nums; }
+  .arac-satiri { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 6px; }
+  .alan-kutu { border: 1px solid var(--kenar); background: var(--yuzey); border-radius: 10px; padding: 8px 10px; min-width: 0; }
+  .arac-satiri select { flex: 0 1 300px; }
+  .arac-satiri input { flex: 1 1 180px; }
+  .liste-notu { font-size: 12px; color: var(--murekkep-3); margin: 0 0 14px; }
+
+  /* Bilgi kutuları */
+  .ipucu { display: flex; gap: 14px; align-items: center; justify-content: space-between; flex-wrap: wrap;
+           background: var(--vurgu-zemin); border-radius: 14px; padding: 12px 16px; margin-bottom: 14px; }
+  .ipucu p { margin: 0; flex: 1 1 300px; font-size: 14px; }
+  .bilgi-kutu { background: var(--yuzey); border: 1px solid var(--kenar); border-radius: 14px; padding: 14px 16px; margin-top: 18px; }
+  .bilgi-kutu p, .bilgi-kutu ul { margin: 6px 0 0; }
+  .bilgi-kutu li { margin: 4px 0; }
+  .bos-kutu, .hata { background: var(--yuzey); border: 1px solid var(--kenar); border-radius: 14px; padding: 18px; }
+  .bos-kutu p, .hata p { margin: 6px 0 0; color: var(--murekkep-2); }
+  .bos { color: var(--murekkep-2); font-size: 14px; }
+  .bekle { color: var(--murekkep-2); padding: 30px 0; text-align: center; }
+  .ikincil-buton { border: 1px solid var(--kenar); background: var(--yuzey); border-radius: 999px; padding: 6px 14px; cursor: pointer; white-space: nowrap; }
+  .ikincil-buton:hover { border-color: var(--eksen); }
+  .ana-buton { border: 0; background: var(--murekkep); color: var(--yuzey); border-radius: 999px; padding: 10px 22px; font-weight: 600; cursor: pointer; margin-top: 14px; }
+  .link-buton { background: none; border: 0; padding: 0; color: var(--vurgu-yazi); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+
+  /* Öne çıkanlar */
+  .one-cikanlar { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .one-cikan { text-align: left; background: var(--yuzey); border: 1px solid var(--kenar); border-radius: 14px;
+               padding: 12px 14px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+  .one-cikan:hover { border-color: var(--eksen); }
+  .oc-b { font-size: 12px; color: var(--murekkep-2); }
+  .oc-m { font-weight: 600; line-height: 1.3; }
+  .oc-d { font-size: 13px; color: var(--murekkep-2); }
+  .oc-d b { color: var(--murekkep); }
+
+  /* Maç kartı */
+  .mac { background: var(--yuzey); border: 1px solid var(--kenar); border-radius: 14px; padding: 14px 16px; margin-bottom: 10px;
+         transition: box-shadow .4s; }
+  .mac.parla { box-shadow: 0 0 0 2px var(--vurgu); }
+  .mac-ust { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; color: var(--murekkep-2); }
+  .mac-ust .saat { font-weight: 600; color: var(--murekkep); font-variant-numeric: tabular-nums; }
+  .nokta { color: var(--murekkep-3); }
+  .takimlar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 17px; font-weight: 600; margin: 4px 0 12px; }
+  .takimlar .vs { color: var(--murekkep-3); font-weight: 400; }
+  .sira { font-size: 11px; font-weight: 600; color: var(--murekkep-2); background: var(--yuzey-2); border-radius: 6px;
+          padding: 1px 6px; margin-right: 6px; vertical-align: 2px; font-variant-numeric: tabular-nums; }
+  .secimler { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+  .grup { display: flex; gap: 6px; }
+  .sec { position: relative; overflow: hidden; min-width: 68px; padding: 6px 8px 9px; border-radius: 10px;
+         border: 1px solid var(--kenar); background: var(--yuzey); cursor: pointer;
+         display: flex; flex-direction: column; align-items: center; line-height: 1.25; }
+  .sec:hover { border-color: var(--eksen); }
+  .sec[aria-pressed="true"] { border-color: var(--vurgu); background: var(--vurgu-zemin); box-shadow: inset 0 0 0 1px var(--vurgu); }
+  .sec-ad { font-size: 12px; color: var(--murekkep-2); white-space: nowrap; }
+  .sec-p { font-size: 16px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .sec-o { font-size: 12px; color: var(--murekkep-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .sec-o i { font-style: normal; color: var(--murekkep-3); }
+  .sec-bar { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--vurgu); opacity: .6; border-radius: 0 2px 2px 0; }
+  .detay-ac { margin-top: 10px; background: none; border: 0; padding: 4px 0; color: var(--vurgu-yazi); cursor: pointer; font-size: 13px; }
+  .detay { margin-top: 10px; padding-top: 14px; border-top: 1px solid var(--cizgi); }
+  .detay-ust { display: flex; flex-wrap: wrap; gap: 12px 32px; margin-bottom: 12px; }
+  .etiket { font-size: 12px; color: var(--murekkep-2); margin-bottom: 4px; }
+  .buyuk { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.2; }
+  .skorlar { display: flex; flex-wrap: wrap; gap: 6px; }
+  .skor { background: var(--yuzey-2); border-radius: 8px; padding: 3px 9px; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .form-satiri { font-size: 13px; margin: 5px 0; }
+  .form { display: inline-block; width: 18px; height: 18px; line-height: 18px; text-align: center; border-radius: 4px;
+          font-size: 11px; font-weight: 700; color: #fff; margin-left: 2px; }
+  .f-G { background: var(--iyi); } .f-B { background: var(--notr); } .f-M { background: var(--kotu); }
+  .form-grup { display: inline-block; white-space: nowrap; }
+  .not { font-size: 13px; background: var(--yuzey-2); border-radius: 10px; padding: 8px 12px; margin: 10px 0; }
+  .tablo-kap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 7px 8px; border-bottom: 1px solid var(--cizgi); text-align: right; white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--murekkep-2); font-weight: 500; }
+  .ekle { font-size: 12px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--kenar); background: var(--yuzey); cursor: pointer; }
+  .ekle[aria-pressed="true"] { background: var(--vurgu); border-color: var(--vurgu); color: #fff; }
+
+  /* Kupon */
+  #kupon { position: sticky; top: 16px; background: var(--yuzey); border: 1px solid var(--kenar); border-radius: 16px;
+           padding: 16px; max-height: calc(100vh - 32px); overflow: auto; }
+  #kupon h2 { font-size: 18px; margin: 0; }
+  .kupon-bas { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+  .k-satir { display: grid; grid-template-columns: minmax(0, 1fr) 68px 26px; gap: 8px; align-items: center;
+             padding: 10px 0; border-bottom: 1px solid var(--cizgi); }
+  .k-mac { font-weight: 600; font-size: 14px; line-height: 1.3; }
+  .k-sec { font-size: 12px; color: var(--murekkep-2); margin-top: 2px; }
+  .k-oran { width: 68px; border: 1px solid var(--kenar); background: var(--yuzey); border-radius: 8px; padding: 6px 8px;
+            text-align: right; font-variant-numeric: tabular-nums; }
+  .k-sil { width: 26px; height: 26px; border-radius: 50%; border: 0; background: var(--yuzey-2); cursor: pointer; line-height: 1; font-size: 16px; }
+  .k-tutar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 14px 0 10px; font-size: 14px; }
+  .k-tutar input { width: 92px; border: 1px solid var(--kenar); background: var(--yuzey); border-radius: 8px; padding: 6px 8px; text-align: right; }
+  .k-istatler { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 8px; }
+  .k-istatler div { background: var(--yuzey-2); border-radius: 10px; padding: 8px 9px; min-width: 0; }
+  .k-istatler span { display: block; font-size: 11px; color: var(--murekkep-2); }
+  .k-istatler b { font-size: 15px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .k-yorum { font-size: 13px; margin: 8px 0; }
+  .k-not { font-size: 12px; color: var(--murekkep-2); margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: var(--yuzey-2); }
+  .arti { color: var(--iyi-yazi); font-weight: 600; }
+  .eksi { color: var(--kotu-yazi); font-weight: 600; }
+  .kupon-git { display: none; position: fixed; right: 16px; bottom: 16px; z-index: 5; border: 0; border-radius: 999px;
+               padding: 12px 18px; background: var(--murekkep); color: var(--yuzey); font-weight: 600;
+               box-shadow: 0 6px 20px rgba(0, 0, 0, .2); cursor: pointer; }
+
+  /* Maç analiz formu */
+  .form-izgara { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+  .alan { display: flex; flex-direction: column; gap: 4px; }
+  .alan select, .alan input { width: 100%; }
+  .oran-girisleri { display: flex; flex-wrap: wrap; gap: 10px; }
+  .oran-girisleri label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--murekkep-2); }
+  .oran-girisleri input { width: 96px; text-align: right; }
+  .marj-bilgi { font-size: 14px; margin: 0 0 12px; }
+  #ma-sonuc { margin-top: 18px; }
+
+  /* Sihirbaz */
+  .sh-ayarlar { display: flex; flex-wrap: wrap; gap: 16px 28px; margin-bottom: 18px; }
+  .sh-kartlar { display: grid; gap: 10px; }
+  .sh-kart { background: var(--yuzey); border: 1px solid var(--kenar); border-radius: 14px; padding: 14px 16px; }
+  .sh-kart.en-iyi { border-color: var(--vurgu); box-shadow: inset 0 0 0 1px var(--vurgu); }
+  .sh-bas { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+  .rozet { font-size: 12px; background: var(--vurgu); color: #fff; border-radius: 999px; padding: 2px 10px; }
+  .sh-kart ul { list-style: none; padding: 0; margin: 0; }
+  .sh-kart li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; padding: 6px 0; border-bottom: 1px solid var(--cizgi); font-size: 14px; }
+  .sh-alt { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin-top: 10px; font-size: 14px; }
+  .sh-alt b { font-variant-numeric: tabular-nums; }
+  .sh-alt .ikincil-buton { margin-left: auto; }
+
+  /* Karne */
+  .istatlar { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+  .istat { background: var(--yuzey); border: 1px solid var(--kenar); border-radius: 14px; padding: 12px 16px; }
+  .istat span { display: block; font-size: 13px; color: var(--murekkep-2); }
+  .istat b { display: block; font-size: 26px; font-weight: 600; line-height: 1.25; }
+  .istat small { color: var(--murekkep-2); font-size: 12px; }
+  .kart-kutu { background: var(--yuzey); border: 1px solid var(--kenar); border-radius: 14px; padding: 12px 16px; }
+  .karne-tablo td:first-child { white-space: normal; min-width: 170px; }
+  .lejant { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--murekkep-2); margin-bottom: 6px; }
+  .lejant-nokta { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
+  .grafik { position: relative; }
+  .grafik svg { display: block; overflow: visible; }
+  .grafik text { fill: var(--murekkep-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .grafik .seri-etiket { fill: var(--murekkep); font-size: 12px; }
+  .grafik-ipucu { position: absolute; top: 8px; display: none; pointer-events: none; background: var(--yuzey); border: 1px solid var(--kenar);
+                  border-radius: 10px; padding: 8px 12px; font-size: 13px; box-shadow: 0 6px 18px rgba(0, 0, 0, .14); white-space: nowrap; z-index: 2; }
+  .grafik-ipucu b { font-variant-numeric: tabular-nums; }
+
+  /* Nasıl çalışır */
+  .yazi { max-width: 72ch; }
+  .yazi h3:first-child { margin-top: 6px; }
+  .yazi p { margin: 6px 0 12px; }
+
+  .alt-bilgi { max-width: 1240px; margin: 0 auto; padding: 4px 16px 40px; font-size: 12px; color: var(--murekkep-3); }
+
+  @media (max-width: 980px) {
+    .duzen { grid-template-columns: minmax(0, 1fr); }
+    #kupon { position: static; max-height: none; }
+    .kupon-git { display: block; }
+  }
+  @media (max-width: 560px) {
+    .sec { min-width: 60px; }
+    .takimlar { font-size: 16px; }
+  }
+</style>
+</head>
+<body>
+<header class="ust">
+  <div class="baslik">
+    <h1>Kupon Analiz</h1>
+    <p id="guncelleme">Yükleniyor…</p>
+  </div>
+  <nav class="sekmeler" role="tablist" aria-label="Bölümler">
+    <button role="tab" data-sekme="maclar" aria-selected="true">Maçlar</button>
+    <button role="tab" data-sekme="analiz" aria-selected="false">Maç Analiz Et</button>
+    <button role="tab" data-sekme="sihirbaz" aria-selected="false">Kupon Sihirbazı</button>
+    <button role="tab" data-sekme="karne" aria-selected="false">Karne</button>
+    <button role="tab" data-sekme="nasil" aria-selected="false">Nasıl Çalışır?</button>
+  </nav>
+</header>
+
+<div class="duzen">
+  <main id="icerik">
+    <section id="s-maclar">
+      <div class="ipucu" id="ipucu" hidden>
+        <p><b>Nasıl kullanılır:</b> Bir maçta <b>1</b>, <b>X</b>, <b>2</b> gibi bir seçeneğe tıkla, kuponuna eklensin. Büyük yazan yüzde o sonucun gerçekleşme ihtimali, altındaki sayı bahis şirketlerinin oranı. Kupondaki oranları iddaa'daki oranlarla değiştirebilirsin.</p>
+        <button class="ikincil-buton" id="ipucu-kapat">Anladım</button>
+      </div>
+      <div class="cipler" id="gun-filtre" role="group" aria-label="Gün"></div>
+      <div class="arac-satiri">
+        <select id="lig-filtre" class="alan-kutu" aria-label="Lig"></select>
+        <input id="ara" class="alan-kutu" type="search" placeholder="Takım ara" aria-label="Takım ara">
+      </div>
+      <p class="liste-notu" id="liste-notu">Önümüzdeki 7 günün maçları. Liste ve oranlar Kupon Analiz'i her açtığında yenilenir.</p>
+      <div id="one-cikanlar"></div>
+      <div id="mac-listesi"></div>
+    </section>
+
+    <section id="s-analiz" hidden>
+      <h2>Maç Analiz Et</h2>
+      <p class="aciklama">Listede olmayan bir maçı analiz et. iddaa oranlarını da yazarsan iddaa'nın bu maçtaki şirket payını görürsün ve ihtimaller oranlarla birlikte hesaplanır.</p>
+      <div class="form-izgara">
+        <label class="alan"><span class="etiket">Lig</span><select id="ma-lig" class="alan-kutu"></select></label>
+        <label class="alan"><span class="etiket">Ev sahibi</span><select id="ma-ev" class="alan-kutu"></select><input id="ma-ev-yazi" class="alan-kutu" type="text" placeholder="Ev sahibi takım" hidden></label>
+        <label class="alan"><span class="etiket">Deplasman</span><select id="ma-dep" class="alan-kutu"></select><input id="ma-dep-yazi" class="alan-kutu" type="text" placeholder="Deplasman takımı" hidden></label>
+      </div>
+      <p class="soluk kucuk" id="ma-not"></p>
+      <div class="etiket" style="margin-top:12px">iddaa oranları <span class="soluk" id="ma-oran-durum">(isteğe bağlı)</span></div>
+      <div class="oran-girisleri">
+        <label>MS 1<input class="alan-kutu" data-oran="1" inputmode="decimal" placeholder="örn. 2,10" aria-label="MS 1 oranı"></label>
+        <label>MS X<input class="alan-kutu" data-oran="X" inputmode="decimal" aria-label="MS X oranı"></label>
+        <label>MS 2<input class="alan-kutu" data-oran="2" inputmode="decimal" aria-label="MS 2 oranı"></label>
+        <label>2,5 Üst<input class="alan-kutu" data-oran="U25" inputmode="decimal" aria-label="2,5 Üst oranı"></label>
+        <label>2,5 Alt<input class="alan-kutu" data-oran="A25" inputmode="decimal" aria-label="2,5 Alt oranı"></label>
+      </div>
+      <button class="ana-buton" id="ma-analiz">Analiz et</button>
+      <div id="ma-sonuc"></div>
+    </section>
+
+    <section id="s-sihirbaz" hidden>
+      <h2>Kupon Sihirbazı</h2>
+      <p class="aciklama">Ulaşmak istediğin toplam oranı seç. Sihirbaz maç sonucu, çifte şans, Alt/Üst ve KG seçimlerinin hepsine bakar. Her seçimin ihtimali seçtiğin eşiğin üstünde olmalı. Gol modelinin de desteklediği seçimler öne çıkar. Sonuçlar maç sayısına göre listelenir.</p>
+      <div class="sh-ayarlar">
+        <div><div class="etiket">Hedef oran</div><div class="cipler" id="sh-hedef"></div></div>
+        <div><div class="etiket">Hangi günün maçları</div><div class="cipler" id="sh-gun"></div></div>
+        <div><div class="etiket">En fazla maç</div><div class="cipler" id="sh-max"></div></div>
+        <div><div class="etiket">Her seçimin ihtimali en az</div><div class="cipler" id="sh-guven"></div></div>
+        <div><div class="etiket">Bahis türü</div><div class="cipler" id="sh-tur"></div></div>
+      </div>
+      <div id="sh-sonuc"></div>
+      <div class="bilgi-kutu">
+        <b>Neden az maçlı kupon daha çok tutar?</b>
+        <p>Bahis şirketi her maçın oranına kendi payını ekler. Kupona maç ekledikçe bu pay katlanır. Bu yüzden aynı toplam orana 1–2 maçla ulaşmak, 5–6 maçla ulaşmaktan neredeyse her zaman daha yüksek ihtimallidir.</p>
+      </div>
+    </section>
+
+    <section id="s-karne" hidden>
+      <h2>Karne</h2>
+      <p class="aciklama">Bu sezon oynanmış maçlarda popüler yöntemler denenseydi ne olurdu? Her maç, yalnızca maçtan önce bilinen bilgilerle tahmin edildi ve gerçek sonuçla karşılaştırıldı. Her bahis 100 TL, oranlar bahis şirketlerinin ortalaması.</p>
+      <div id="karne-icerik"></div>
+    </section>
+
+    <section id="s-nasil" hidden>
+      <h2>Nasıl Çalışır?</h2>
+      <div class="yazi">
+        <h3>Veriler nereden geliyor?</h3>
+        <p>Maç sonuçları, beklenen gol (xG) değerleri ve bahis oranları <b>football-data.co.uk</b> sitesinden alınıyor. 22 lig var: Süper Lig, İngiltere'nin 5 ligi, İspanya, Almanya, İtalya ve Fransa'nın ilk iki ligi, Hollanda, Belçika, Portekiz, Yunanistan ve İskoçya'nın 4 ligi. <span id="yenileme-notu"><b>Kupon Analiz</b> dosyasını her açtığında veriler yenilenir.</span></p>
+        <p>Önümüzdeki 7 günün maçları ve oranları ayrıca <b>ESPN</b>'den alınıyor (oranlar DraftKings'in). Şampiyonlar Ligi, Avrupa Ligi, Konferans Ligi ve İngiltere, İspanya, İtalya, Almanya, Fransa kupaları da buradan gelir. Kupa maçlarında takımlar farklı liglerden olabildiği için ihtimaller yalnızca oranlardan hesaplanır. Türkiye Kupası bu kaynakta yok; onu <b>Maç Analiz Et</b> sekmesinde iddaa oranlarını girerek analiz edebilirsin.</p>
+        <h3>İhtimaller nasıl hesaplanıyor?</h3>
+        <p><b>1. Oranlardan:</b> Bahis borsasındaki ve şirketlerdeki oranların içindeki şirket payı çıkarılır, geriye "adil ihtimal" kalır. Binlerce kişinin parasıyla şekillendiği için bu en isabetli kaynaktır. Karne sekmesinde bunun doğruluğunu kendin görebilirsin.</p>
+        <p><b>2. Gol modelinden:</b> Her takımın bu ve geçen sezon ürettiği ve yediği gollerden (xG dahil) hücum ve savunma gücü çıkarılır; yakın tarihli maçlar daha ağır basar. Bu güçlerden iki takımın kaç gol atacağı ve her skorun ihtimali hesaplanır (Dixon-Coles modeli). Detaylı analizdeki <b>Model</b> sütunu bunu gösterir.</p>
+        <p>KG Var/Yok, 1,5 ve 3,5 Alt/Üst gibi oranı veride olmayan seçimler ve en olası skorlar, oranlarla uyumlu bir gol dağılımından hesaplanır.</p>
+        <h3>Adil oran ne demek?</h3>
+        <p>Adil oran = 1 ÷ ihtimal. İhtimali %50 olan bir sonucun adil oranı 2,00'dır. Oynadığın oran adil orandan düşükse, o bahsi çok kez oynadığında ortalamada kaybedersin. Şirketler kâr etmek için oranları neredeyse her zaman adil oranın altında tutar.</p>
+        <h3>Bu site para kazandırır mı?</h3>
+        <p>Hayır, kimse bunu garanti edemez. Site sana neyin ne kadar ihtimalli olduğunu ve kuponunun gerçek riskini gösterir. Karne sekmesinde popüler yöntemlerin bu sezon gerçekte ne kadar kazandırıp kaybettirdiğini görebilirsin.</p>
+      </div>
+    </section>
+  </main>
+
+  <aside id="kupon" aria-label="Kuponum">
+    <div class="kupon-bas"><h2>Kuponum <span id="k-say" class="soluk"></span></h2><button class="link-buton" id="k-temizle">Temizle</button></div>
+    <div id="k-liste"></div>
+    <label class="k-tutar"><span>Yatıracağın tutar</span><span><input id="k-tutar" inputmode="decimal" aria-label="Yatıracağın tutar"> TL</span></label>
+    <div id="k-ozet"></div>
+  </aside>
+</div>
+
+<button class="kupon-git" id="kupon-git">Kuponum</button>
+
+<footer class="alt-bilgi">
+  Veri: football-data.co.uk ve ESPN (oranlar: DraftKings) · Bu site kesin sonuç değil, ihtimal gösterir; kesin kazandıran bir yöntem yoktur.
+  Bahis 18 yaşından küçüklere yasaktır. Yalnızca kaybetmeyi göze alabileceğin kadar oyna.
+</footer>
+
+<script src="veri.js"></script>
+<script src="model.js"></script>
+<script src="uygulama.js"></script>
+</body>
+</html>
