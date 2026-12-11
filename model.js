@@ -64,7 +64,35 @@
     A35: { ad: '3,5 Alt', uzun: 'En fazla 3 gol' },
     KGV: { ad: 'KG Var', uzun: 'İki takım da gol atar' },
     KGY: { ad: 'KG Yok', uzun: 'En az bir takım gol atamaz' },
+    // İlk yarı
+    IY1: { ad: 'İY 1', uzun: 'İlk yarıyı ev sahibi önde bitirir' },
+    IYX: { ad: 'İY X', uzun: 'İlk yarı berabere biter' },
+    IY2: { ad: 'İY 2', uzun: 'İlk yarıyı deplasman önde bitirir' },
+    IYU05: { ad: 'İY 0,5 Üst', uzun: 'İlk yarıda gol olur' },
+    IYA05: { ad: 'İY 0,5 Alt', uzun: 'İlk yarıda gol olmaz' },
+    IYU15: { ad: 'İY 1,5 Üst', uzun: 'İlk yarıda en az 2 gol' },
+    IYA15: { ad: 'İY 1,5 Alt', uzun: 'İlk yarıda en fazla 1 gol' },
+    // Korner (toplam)
+    KU85: { ad: 'Korner 8,5 Üst', uzun: 'En az 9 korner' },
+    KA85: { ad: 'Korner 8,5 Alt', uzun: 'En fazla 8 korner' },
+    KU95: { ad: 'Korner 9,5 Üst', uzun: 'En az 10 korner' },
+    KA95: { ad: 'Korner 9,5 Alt', uzun: 'En fazla 9 korner' },
+    KU105: { ad: 'Korner 10,5 Üst', uzun: 'En az 11 korner' },
+    KA105: { ad: 'Korner 10,5 Alt', uzun: 'En fazla 10 korner' },
+    K1: { ad: 'Korner 1', uzun: 'Ev sahibi daha çok korner kullanır' },
+    KX: { ad: 'Korner X', uzun: 'Korner sayıları eşit olur' },
+    K2: { ad: 'Korner 2', uzun: 'Deplasman daha çok korner kullanır' },
+    // Kart (sarı + kırmızı, her kart 1 sayılır)
+    KTU35: { ad: 'Kart 3,5 Üst', uzun: 'En az 4 kart' },
+    KTA35: { ad: 'Kart 3,5 Alt', uzun: 'En fazla 3 kart' },
+    KTU45: { ad: 'Kart 4,5 Üst', uzun: 'En az 5 kart' },
+    KTA45: { ad: 'Kart 4,5 Alt', uzun: 'En fazla 4 kart' },
+    KTU55: { ad: 'Kart 5,5 Üst', uzun: 'En az 6 kart' },
+    KTA55: { ad: 'Kart 5,5 Alt', uzun: 'En fazla 5 kart' },
   };
+  const IY_SIRASI = ['IY1', 'IYX', 'IY2', 'IYU05', 'IYA05', 'IYU15', 'IYA15'];
+  const KORNER_SIRASI = ['KU85', 'KA85', 'KU95', 'KA95', 'KU105', 'KA105', 'K1', 'KX', 'K2'];
+  const KART_SIRASI = ['KTU35', 'KTA35', 'KTU45', 'KTA45', 'KTU55', 'KTA55'];
   // Nesne anahtar sırası sayısal anahtarları öne aldığı için sıra ayrıca tutulur
   const SECIM_SIRASI = ['1', 'X', '2', '1X', 'X2', '12', 'U15', 'A15', 'U25', 'A25', 'U35', 'A35', 'KGV', 'KGY'];
   // Veride bahis oranı bulunan seçimler
@@ -181,6 +209,11 @@
         lig: kod, t: z.t, saatVar: z.saatVar, ev, dep, eg, dg,
         bitti: eg !== null && dg !== null,
         xe: sayi(r.HxG), xd: sayi(r.AxG),
+        // korner, kart (sarı + kırmızı), ilk yarı golleri
+        kE: sayi(r.HC), kD: sayi(r.AC),
+        ktE: sayi(r.HY) === null ? null : sayi(r.HY) + (sayi(r.HR) || 0),
+        ktD: sayi(r.AY) === null ? null : sayi(r.AY) + (sayi(r.AR) || 0),
+        iyE: sayi(r.HTHG), iyD: sayi(r.HTAG),
         piyasa: piyasaOku(r),
       });
     }
@@ -484,6 +517,214 @@
     return { p, model, modelGol: mg, gol, kaynak, skorlar: enOlasiSkorlar(skorMatrisi(gol.l, gol.m, rho), 6) };
   }
 
+  // ---------- Korner ve kart modeli ----------
+  // Her takımın "üretme" (kazandığı korner / gördüğü kart) ve "verme" (rakibe verdiği korner /
+  // rakibe gördürdüğü kart) katsayısı; ev ve deplasman taban değerleri ayrı. Zaman ağırlıklı,
+  // az maçlı takımlar lig ortalamasına çekilir. Dağılım negatif binom (sayılar Poisson'dan dalgalı).
+  function sayiModeli(maclar, ref, alanE, alanD, ayar) {
+    const P = ayar && ayar.P !== undefined ? ayar.P : SAYI_ONCUL, EK = ayar && ayar.ek !== undefined ? ayar.ek : SAYI_EK;
+    const veri = [];
+    for (const m of maclar) {
+      if (!m.bitti || m.t >= ref) continue;
+      const e = m[alanE], d = m[alanD];
+      if (e === null || e === undefined || d === null || d === undefined) continue;
+      veri.push({ ev: m.ev, dep: m.dep, e, d, w: Math.exp(-XI * (ref - m.t) / GUN) });
+    }
+    if (veri.length < 30) return null;
+    const idx = new Map();
+    for (const v of veri) for (const t of [v.ev, v.dep]) if (!idx.has(t)) idx.set(t, idx.size);
+    const N = idx.size;
+    let sw = 0, se = 0, sd = 0;
+    for (const v of veri) { sw += v.w; se += v.w * v.e; sd += v.w * v.d; }
+    let bh = se / sw, ba = sd / sw;
+    const ur = new Float64Array(N).fill(1), ve = new Float64Array(N).fill(1);
+    for (let it = 0; it < 25; it++) {
+      const nU = new Float64Array(N).fill(0), dU = new Float64Array(N).fill(0);
+      const nV = new Float64Array(N).fill(0), dV = new Float64Array(N).fill(0);
+      for (const v of veri) {
+        const i = idx.get(v.ev), j = idx.get(v.dep);
+        nU[i] += v.w * v.e; dU[i] += v.w * bh * ve[j];
+        nU[j] += v.w * v.d; dU[j] += v.w * ba * ve[i];
+        nV[j] += v.w * v.e; dV[j] += v.w * bh * ur[i];
+        nV[i] += v.w * v.d; dV[i] += v.w * ba * ur[j];
+      }
+      const ort = (bh + ba) / 2;
+      let su = 0, sv = 0;
+      for (let k = 0; k < N; k++) {
+        ur[k] = (P * ort + nU[k]) / (P * ort + dU[k]);
+        ve[k] = (P * ort + nV[k]) / (P * ort + dV[k]);
+        su += ur[k]; sv += ve[k];
+      }
+      for (let k = 0; k < N; k++) { ur[k] *= N / su; ve[k] *= N / sv; }
+      let te = 0, td = 0;
+      for (const v of veri) { const i = idx.get(v.ev), j = idx.get(v.dep); te += v.w * ur[i] * ve[j]; td += v.w * ur[j] * ve[i]; }
+      bh = se / te; ba = sd / td;
+    }
+    // Dağılım genişliği: Var = mu + mu²/k  ->  1/k = Σ((x-mu)² - mu) / Σ mu²
+    let pay = 0, payda = 0;
+    for (const v of veri) {
+      const i = idx.get(v.ev), j = idx.get(v.dep);
+      const mE = bh * ur[i] * ve[j], mD = ba * ur[j] * ve[i];
+      pay += v.w * ((v.e - mE) ** 2 - mE + (v.d - mD) ** 2 - mD);
+      payda += v.w * (mE * mE + mD * mD);
+    }
+    const tersK = pay / payda + EK;
+    return { idx, ur, ve, bh, ba, k: tersK > 0.005 ? 1 / tersK : Infinity, n: veri.length };
+  }
+  const SAYI_ONCUL = 3;   // öncül: kaç maçlık lig ortalaması gibi davranılır
+  const SAYI_EK = 0;      // tahmin belirsizliği için dağılıma eklenen genişlik
+  // Bu sezonun maçlarında geriye dönük testle seçildi (en iyi isabet ve en düzgün kalibrasyon)
+  const EK_AYAR = { korner: { P: 15, ek: 0.05 }, kart: { P: 25, ek: 0.05 } };
+  function sayiBeklenen(md, ev, dep) {
+    if (!md) return null;
+    const i = md.idx.get(ev), j = md.idx.get(dep);
+    if (i === undefined || j === undefined) return null;
+    return { l: md.bh * md.ur[i] * md.ve[j], m: md.ba * md.ur[j] * md.ve[i], k: md.k };
+  }
+  function nbDagilim(mu, k, N) {
+    const a = new Float64Array(N + 1);
+    if (!isFinite(k)) { a[0] = Math.exp(-mu); for (let n = 1; n <= N; n++) a[n] = a[n - 1] * mu / n; }
+    else { a[0] = Math.pow(k / (k + mu), k); const q = mu / (k + mu); for (let n = 1; n <= N; n++) a[n] = a[n - 1] * (n - 1 + k) / n * q; }
+    return a;
+  }
+  // l, m: ev ve deplasman beklenen sayıları. Toplam için çizgi üstü ihtimalleri, taraf için 1/X/2.
+  function sayiOlasilik(l, m, k, cizgiler) {
+    const N = 40, A = nbDagilim(l, k, N), B = nbDagilim(m, k, N);
+    const top = new Float64Array(2 * N + 1);
+    let p1 = 0, px = 0, p2 = 0;
+    for (let i = 0; i <= N; i++) for (let j = 0; j <= N; j++) {
+      const v = A[i] * B[j];
+      top[i + j] += v;
+      if (i > j) p1 += v; else if (i === j) px += v; else p2 += v;
+    }
+    const s = p1 + px + p2;
+    const ust = {};
+    for (const c of cizgiler) { let u = 0; for (let t = Math.ceil(c); t < top.length; t++) u += top[t]; ust[c] = u / s; }
+    return { ust, p1: p1 / s, px: px / s, p2: p2 / s };
+  }
+  // İlk yarıya düşen gol payı (ev ve deplasman ayrı)
+  function iyPayi(maclar) {
+    let iyE = 0, ftE = 0, iyD = 0, ftD = 0;
+    for (const m of maclar) {
+      if (!m.bitti || m.iyE === null || m.iyD === null) continue;
+      iyE += m.iyE; ftE += m.eg; iyD += m.iyD; ftD += m.dg;
+    }
+    if (ftE < 50 || ftD < 50) return { e: 0.44, d: 0.44 };
+    return { e: iyE / ftE, d: iyD / ftD };
+  }
+  // Ek bahisler: ilk yarı (maçın beklenen gollerinden), korner, kart (takım modellerinden)
+  // ek = { iy: {e,d}, korner: {l,m,k} | null, kart: {l,m,k} | null }
+  function ekOlasiliklar(gol, ek) {
+    const p = {}, bilgi = {};
+    if (gol && ek.iy) {
+      const l = gol.l * ek.iy.e, m = gol.m * ek.iy.d;
+      const A = nbDagilim(l, Infinity, 10), B = nbDagilim(m, Infinity, 10);
+      let p1 = 0, px = 0, p2 = 0, u05 = 0, u15 = 0;
+      for (let i = 0; i <= 10; i++) for (let j = 0; j <= 10; j++) {
+        const v = A[i] * B[j];
+        if (i > j) p1 += v; else if (i === j) px += v; else p2 += v;
+        if (i + j >= 1) u05 += v;
+        if (i + j >= 2) u15 += v;
+      }
+      const s = p1 + px + p2;
+      Object.assign(p, { IY1: p1 / s, IYX: px / s, IY2: p2 / s, IYU05: u05 / s, IYA05: 1 - u05 / s, IYU15: u15 / s, IYA15: 1 - u15 / s });
+      bilgi.iy = { l, m };
+    }
+    if (ek.korner) {
+      const o = sayiOlasilik(ek.korner.l, ek.korner.m, ek.korner.k, [8.5, 9.5, 10.5]);
+      Object.assign(p, {
+        KU85: o.ust[8.5], KA85: 1 - o.ust[8.5], KU95: o.ust[9.5], KA95: 1 - o.ust[9.5], KU105: o.ust[10.5], KA105: 1 - o.ust[10.5],
+        K1: o.p1, KX: o.px, K2: o.p2,
+      });
+      bilgi.korner = ek.korner;
+    }
+    if (ek.kart) {
+      const o = sayiOlasilik(ek.kart.l, ek.kart.m, ek.kart.k, [3.5, 4.5, 5.5]);
+      Object.assign(p, { KTU35: o.ust[3.5], KTA35: 1 - o.ust[3.5], KTU45: o.ust[4.5], KTA45: 1 - o.ust[4.5], KTU55: o.ust[5.5], KTA55: 1 - o.ust[5.5] });
+      bilgi.kart = ek.kart;
+    }
+    return { p, bilgi };
+  }
+  // Ek bahislerin sonucu (geriye dönük test için)
+  function ekTuttuMu(k, m) {
+    const iy = m.iyE + m.iyD, kr = m.kE + m.kD, kt = m.ktE + m.ktD;
+    switch (k) {
+      case 'IY1': return m.iyE > m.iyD;
+      case 'IYX': return m.iyE === m.iyD;
+      case 'IY2': return m.iyE < m.iyD;
+      case 'IYU05': return iy >= 1;
+      case 'IYA05': return iy < 1;
+      case 'IYU15': return iy >= 2;
+      case 'IYA15': return iy < 2;
+      case 'KU85': return kr >= 9;
+      case 'KA85': return kr <= 8;
+      case 'KU95': return kr >= 10;
+      case 'KA95': return kr <= 9;
+      case 'KU105': return kr >= 11;
+      case 'KA105': return kr <= 10;
+      case 'K1': return m.kE > m.kD;
+      case 'KX': return m.kE === m.kD;
+      case 'K2': return m.kE < m.kD;
+      case 'KTU35': return kt >= 4;
+      case 'KTA35': return kt <= 3;
+      case 'KTU45': return kt >= 5;
+      case 'KTA45': return kt <= 4;
+      case 'KTU55': return kt >= 6;
+      case 'KTA55': return kt <= 5;
+      default: return null;
+    }
+  }
+  // Ek bahisleri bu sezonun maçlarında haftalık olarak geriye dönük test eder:
+  // her hafta yalnızca o güne kadarki maçlarla model kurulur, o haftanın maçları tahmin edilir.
+  function ekGeriTest(ligler, ayar) {
+    ayar = ayar || EK_AYAR;
+    const kayit = [];
+    for (const L of ligler) {
+      const tum = L.onceki.concat(L.bu).filter(m => m.bitti);
+      const bu = L.bu.filter(m => m.bitti && m.kE !== null && m.ktE !== null && m.iyE !== null);
+      if (bu.length < 20) continue;
+      const iy = iyPayi(L.onceki.length ? L.onceki : tum);
+      let hafta = -1, mk = null, mt = null;
+      for (const m of bu) {
+        const h = Math.floor(m.t / (7 * GUN));
+        if (h !== hafta) {
+          hafta = h;
+          const once = tum.filter(x => x.t < h * 7 * GUN);
+          mk = sayiModeli(once, h * 7 * GUN, 'kE', 'kD', ayar && ayar.korner);
+          mt = sayiModeli(once, h * 7 * GUN, 'ktE', 'ktD', ayar && ayar.kart);
+        }
+        const ms = m.piyasa && m.piyasa.ms;
+        const gol = ms ? piyasaGol(ms, m.piyasa.ou, -0.06, 2.6) : null;
+        const ek = ekOlasiliklar(gol, { iy: gol ? iy : null, korner: sayiBeklenen(mk, m.ev, m.dep), kart: sayiBeklenen(mt, m.ev, m.dep) });
+        if (Object.keys(ek.p).length) kayit.push({ lig: L.kod, m, p: ek.p });
+      }
+    }
+    return kayit;
+  }
+  // Kayıtlardan bahis türü grubu başına isabet tablosu
+  function ekKalibrasyon(kayit, anahtarlar) {
+    const kova = Array.from({ length: 10 }, (_, i) => ({ alt: i / 10, n: 0, p: 0, t: 0 }));
+    let n = 0, brier = 0, brierSabit = 0;
+    const oran = {};
+    for (const k of anahtarlar) {
+      let s = 0, c = 0;
+      for (const r of kayit) if (r.p[k] !== undefined) { c++; if (ekTuttuMu(k, r.m)) s++; }
+      oran[k] = c ? s / c : 0.5;
+    }
+    for (const r of kayit) for (const k of anahtarlar) {
+      const p = r.p[k];
+      if (p === undefined) continue;
+      const t = ekTuttuMu(k, r.m) ? 1 : 0;
+      const b = Math.min(9, Math.floor(p * 10));
+      kova[b].n++; kova[b].p += p; kova[b].t += t;
+      n++; brier += (p - t) ** 2; brierSabit += (oran[k] - t) ** 2;
+    }
+    return {
+      n, brier: n ? brier / n : null, brierSabit: n ? brierSabit / n : null,
+      kovalar: kova.filter(k => k.n >= 30).map(k => ({ alt: k.alt, n: k.n, soylenen: k.p / k.n, gerceklesen: k.t / k.n })),
+    };
+  }
+
   // ---------- Sonuçlar ----------
   function tuttuMu(k, e, d) {
     switch (k) {
@@ -676,7 +917,7 @@
   // gol modelinin de desteklediği seçimler, mümkünse gerçek oranı bilinen seçimler ve
   // çeşitlilik (bir türden en fazla yarısı kadar). Bir maçtan en fazla bir seçim.
   const AILE = { '1': 'ms', X: 'ms', '2': 'ms', '1X': 'cs', X2: 'cs', '12': 'cs', KGV: 'kg', KGY: 'kg' };
-  const aile = k => AILE[k] || 'au';
+  const aile = k => AILE[k] || (k.startsWith('IY') ? 'iy' : k.startsWith('KT') ? 'kt' : /^K[UA0-9X12]/.test(k) ? 'kr' : 'au');
   function kuponKur(adaylar, hedef, maxMac) {
     const sonuc = [];
     for (let n = 1; n <= maxMac; n++) {
@@ -781,7 +1022,8 @@
   }
 
   const api = {
-    LIGLER, KUPALAR, ESPN_KOD, SECIMLER, SECIM_SIRASI, ORANLI,
+    LIGLER, KUPALAR, ESPN_KOD, SECIMLER, SECIM_SIRASI, ORANLI, IY_SIRASI, KORNER_SIRASI, KART_SIRASI,
+    sayiModeli, sayiBeklenen, EK_AYAR, sayiOlasilik, iyPayi, ekOlasiliklar, ekTuttuMu, ekGeriTest, ekKalibrasyon,
     csvOku, zamanCoz, adilOlasilik, marj, piyasaOku, maclariOku, amerikanOran, espnOku, sade, takimEsle,
     modelKur, modelGol, skorMatrisi, matrisOlasilik, enOlasiSkorlar, piyasaGol, macAnaliz,
     tuttuMu, puanDurumu, geriTest, stratejiler, isabet, kalibrasyon, sihirbaz, kuponKur,

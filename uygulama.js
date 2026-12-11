@@ -96,6 +96,9 @@
       LIG[kod] = {
         kod, bu, onceki, yukselenler,
         model: M.modelKur(onceki.concat(bu), simdi, yukselenler),
+        korner: M.sayiModeli(onceki.concat(bu), simdi, 'kE', 'kD', M.EK_AYAR.korner),
+        kart: M.sayiModeli(onceki.concat(bu), simdi, 'ktE', 'ktD', M.EK_AYAR.kart),
+        iy: M.iyPayi(onceki.concat(bu)),
         tablo: M.puanDurumu(bu),
         takimlar: [...(buT.size ? buT : oncekiT)].sort((a, b) => a.localeCompare(b, 'tr')),
       };
@@ -110,6 +113,7 @@
       macEkle({ kod: f.lig, ev: f.ev, dep: f.dep, evT: { kod: f.lig, ad: f.ev }, depT: { kod: f.lig, ad: f.dep }, t: f.t, saatVar: f.saatVar, pz: f.piyasa, a });
     }
     espnEkle(simdi);
+    for (const m of MACLAR) ekEkle(m);
     MACLAR.sort((x, y) => x.t - y.t || ligSirala(x.kod, y.kod) || x.ev.localeCompare(y.ev, 'tr'));
 
     // Kupondaki seçimleri güncelle; maçı 3 saatten önce başlamış olanları çıkar
@@ -122,6 +126,29 @@
       if (!x.oranElle) x.oran = x.ortOran || (x.tahmini ? tahminiOran(mac, x.k) : null);
     }
     kuponKaydet();
+  }
+
+  // İlk yarı, korner ve kart ihtimallerini maçın analizine ekler
+  function sayiTahmin(alan, E, D) {
+    const L1 = E && LIG[E.kod], L2 = D && LIG[D.kod];
+    if (!L1 || !L2 || !L1[alan] || !L2[alan]) return null;
+    if (E.kod === D.kod) return M.sayiBeklenen(L1[alan], E.ad, D.ad);
+    // Farklı liglerden takımlar (kupalar): her takımın kendi ligindeki katsayısı, iki ligin ortalama tabanıyla
+    const a = L1[alan], b = L2[alan], i = a.idx.get(E.ad), j = b.idx.get(D.ad);
+    if (i === undefined || j === undefined) return null;
+    return { l: (a.bh + b.bh) / 2 * a.ur[i] * b.ve[j], m: (a.ba + b.ba) / 2 * b.ur[j] * a.ve[i], k: Math.min(a.k, b.k), yaklasik: true };
+  }
+  function ekEkle(mac) {
+    const L = mac.evT && LIG[mac.evT.kod];
+    const ek = M.ekOlasiliklar(mac.a.gol, {
+      iy: L ? L.iy : { e: 0.44, d: 0.44 },
+      korner: sayiTahmin('korner', mac.evT, mac.depT),
+      kart: sayiTahmin('kart', mac.evT, mac.depT),
+    });
+    // Oran olmayan maçlarda p ile model aynı nesne olabilir; modeli kirletmemek için kopyala
+    if (mac.a.p === mac.a.model) mac.a.p = { ...mac.a.p };
+    Object.assign(mac.a.p, ek.p);
+    mac.a.ek = ek.bilgi;
   }
 
   function macEkle(mac) {
@@ -205,7 +232,14 @@
 
   function secimlerHTML(mac) {
     const g = (a, b) => `<div class="grup">${KART.slice(a, b).map(([k, e]) => secimButonu(mac, k, e)).join('')}</div>`;
-    return `<div class="secimler">${g(0, 3)}${g(3, 5)}${g(5, 7)}</div>`;
+    return `<div class="secimler">${g(0, 3)}${g(3, 5)}${g(5, 7)}</div>` + ekOzet(mac);
+  }
+  function ekOzet(mac) {
+    const ek = mac.a.ek || {}, p = mac.a.p, parca = [];
+    if (p.IYU05 !== undefined) parca.push(`İlk yarı gol: <b>${fP(p.IYU05)}</b>`);
+    if (ek.korner) parca.push(`Beklenen korner: <b>${fG(ek.korner.l + ek.korner.m)}</b> <span class="soluk">(9,5 Üst ${fP(p.KU95)})</span>`);
+    if (ek.kart) parca.push(`Beklenen kart: <b>${fG(ek.kart.l + ek.kart.m)}</b> <span class="soluk">(4,5 Üst ${fP(p.KTU45)})</span>`);
+    return parca.length ? `<div class="ek-ozet kucuk">${parca.join('<span class="nokta">·</span>')}</div>` : '';
   }
 
   // T: { kod, ad } – takımın football-data'daki ligi ve adı
@@ -288,7 +322,29 @@
       + `<div><div class="etiket">En olası skorlar</div><div class="skorlar">${skorlar}</div></div></div>`
       + formlar + modelNotu(mac)
       + `<div class="tablo-kap"><table><thead><tr><th>Seçim</th><th>İhtimal</th><th>Adil oran</th><th>${mac.elle ? 'Girdiğin oran' : (mac.pz && mac.pz.kaynakAd) || 'Ort. oran'}</th><th>Model</th><th></th></tr></thead><tbody>${satirlar}</tbody></table></div>`
+      + ekBahisHTML(mac)
       + derinAnalizHTML(mac);
+  }
+
+  // İlk yarı, korner ve kart tabloları
+  function ekBahisHTML(mac) {
+    const a = mac.a, ek = a.ek || {};
+    const tablo = (baslik, alt, anahtarlar) => {
+      const var_ = anahtarlar.filter(k => a.p[k] !== undefined);
+      if (!var_.length) return '';
+      const satir = var_.map(k => {
+        const s = seciliMi(mac.key, k);
+        return `<tr><td class="sol">${esc(M.SECIMLER[k].ad)}<span class="soluk"> · ${esc(M.SECIMLER[k].uzun)}</span></td><td><b>${fP(a.p[k])}</b></td><td>${fO(1 / a.p[k])}</td>`
+          + `<td><button class="ekle" data-key="${esc(mac.key)}" data-k="${k}" aria-pressed="${s}">${s ? 'Kuponda' : 'Ekle'}</button></td></tr>`;
+      }).join('');
+      return `<div class="bolum"><h4>${baslik}</h4>${alt ? `<p class="soluk kucuk">${alt}</p>` : ''}<div class="tablo-kap"><table class="sik"><thead><tr><th class="sol">Seçim</th><th>İhtimal</th><th>Adil oran</th><th></th></tr></thead><tbody>${satir}</tbody></table></div></div>`;
+    };
+    const say = (b, ad) => (b ? `Beklenen ${ad}: <b>${fG(b.l)} – ${fG(b.m)}</b> (toplam ${fG(b.l + b.m)})${b.yaklasik ? ' · takımlar farklı liglerden, yaklaşık' : ''}` : '');
+    const h = tablo('İlk yarı', ek.iy ? `Beklenen ilk yarı golü: <b>${fG(ek.iy.l)} – ${fG(ek.iy.m)}</b>` : '', M.IY_SIRASI)
+      + tablo('Korner', say(ek.korner, 'korner'), M.KORNER_SIRASI)
+      + tablo('Kart (sarı + kırmızı)', say(ek.kart, 'kart'), M.KART_SIRASI);
+    if (!h) return '';
+    return h + '<p class="soluk kucuk">Bu bahislerin oranı veride yok; ihtimaller takımların bu ve geçen sezonki korner, kart ve ilk yarı istatistiklerinden hesaplandı. Ne kadar isabetli olduğunu Karne sekmesinde görebilirsin. Kart sayısı hakemden de çok etkilenir, model hakemi bilmiyor.</p>';
   }
 
   // ---------- Derin analiz: geçmiş karşılaşmalar, son maçlar, iç saha/deplasman, fikstür, puan durumu ----------
@@ -662,6 +718,7 @@
       evT: diger ? null : { kod, ad: ev }, depT: diger ? null : { kod, ad: dep },
       t: null, saatVar: false, pz: piyasa, a, elle: true,
     };
+    ekEkle(mac);
     ELLE.set(mac.key, mac);
     sonuc.innerHTML = macKarti(mac, true);
   }
@@ -689,7 +746,8 @@
         const gercek = m.pz && m.pz.ort ? m.pz.ort[k] : null;
         const oran = gercek || tahminiOran(m, k);
         if (!(oran >= 1.1)) return null;
-        const mp = m.a.model ? m.a.model[k] : null;
+        const ekBahis = M.IY_SIRASI.includes(k) || M.KORNER_SIRASI.includes(k) || M.KART_SIRASI.includes(k);
+        const mp = !ekBahis && m.a.model && m.a.model[k] !== undefined ? m.a.model[k] : null;
         // Gol modeli oranlardan daha düşük ihtimal veriyorsa seçim geri düşer; aynı ya da
         // daha yüksek veriyorsa çok az öne çıkar (modelin kendi yanılgıları seçimi domine etmesin).
         // Model yoksa (kupa maçları) küçük bir eksi puan: tek kaynağa dayanıyor.
@@ -711,7 +769,9 @@
     }
     const enIyi = s.sonuc.reduce((a, b) => (b.p > a.p ? b : a));
     const ayakHTML = a => {
-      const model = a.mp === null ? '<span class="soluk">gol modeli yok</span>'
+      const ekB = M.IY_SIRASI.includes(a.k) || M.KORNER_SIRASI.includes(a.k) || M.KART_SIRASI.includes(a.k);
+      const model = ekB ? '<span class="soluk">takım istatistiklerinden</span>'
+        : a.mp === null ? '<span class="soluk">gol modeli yok</span>'
         : a.mp >= a.p - 0.03 ? `<span class="arti">✓ gol modeli de ${fP(a.mp)}</span>` : `<span class="soluk">gol modeli ${fP(a.mp)}</span>`;
       return `<li><span>${esc(a.mac.ev)} – ${esc(a.mac.dep)} <span class="soluk kucuk">${esc(ligKisa(a.mac.kod))}</span></span>`
         + `<span><b>${esc(M.SECIMLER[a.k].ad)}</b> <span class="soluk">(${esc(M.SECIMLER[a.k].uzun)})</span> · ihtimal <b>${fP(a.p)}</b> · `
@@ -728,9 +788,12 @@
 
   const GUVEN = [[0.5, '%50 ve üstü'], [0.6, '%60 ve üstü'], [0.7, '%70 ve üstü']];
   const TURLER = [
-    ['hepsi', 'Hepsi', ['1', 'X', '2', '1X', 'X2', '12', 'U15', 'A15', 'U25', 'A25', 'U35', 'A35', 'KGV', 'KGY']],
+    ['hepsi', 'Hepsi', ['1', 'X', '2', '1X', 'X2', '12', 'U15', 'A15', 'U25', 'A25', 'U35', 'A35', 'KGV', 'KGY'].concat(M.IY_SIRASI, M.KORNER_SIRASI, M.KART_SIRASI)],
     ['ms', 'Maç sonucu / Çifte şans', ['1', 'X', '2', '1X', 'X2', '12']],
     ['gol', 'Gol (Alt/Üst, KG)', ['U15', 'A15', 'U25', 'A25', 'U35', 'A35', 'KGV', 'KGY']],
+    ['iy', 'İlk yarı', M.IY_SIRASI],
+    ['korner', 'Korner', M.KORNER_SIRASI],
+    ['kart', 'Kart', M.KART_SIRASI],
   ];
   // Veride oranı olmayan seçimler için tahmini oran: adil oran, maçın şirket payı kadar
   // (en az %6) düşürülür. iddaa'nın gerçek oranı genelde bundan da biraz düşüktür.
@@ -757,13 +820,29 @@
     ['k5', '5 maçlık kupon', 'var(--s4)'],
   ];
 
+  function ekKarneHTML(ek) {
+    if (!ek || !ek.some(g => g.n)) return '';
+    const sutun = ek.filter(g => g.n);
+    const kova = [...new Set(sutun.flatMap(g => g.kovalar.map(k => k.alt)))].sort((a, b) => a - b);
+    const hucre = (g, alt) => { const k = g.kovalar.find(x => x.alt === alt); return k ? `${fP(k.soylenen)} → <b>${fP(k.gerceklesen)}</b>` : '–'; };
+    return '<h3>İlk yarı, korner ve kart tahminleri tutuyor mu?</h3>'
+      + '<p class="soluk kucuk" style="margin-top:0">Bu sezonun her haftası, yalnızca o güne kadarki maçlarla tahmin edildi. Soldaki sayı sitenin söylediği ihtimal, oktan sonraki gerçekte ne sıklıkla olduğu. İkisi yakınsa ihtimaller güvenilirdir.</p>'
+      + '<div class="kart-kutu tablo-kap"><table><thead><tr><th>Söylenen ihtimal</th>' + sutun.map(g => `<th>${esc(g.ad)}</th>`).join('') + '</tr></thead><tbody>'
+      + kova.map(alt => `<tr><td>%${Math.round(alt * 100)}–${Math.round(alt * 100 + 10)}</td>${sutun.map(g => `<td>${hucre(g, alt)}</td>`).join('')}</tr>`).join('')
+      + `<tr><td>İhtimal hatası (düşük iyi)</td>${sutun.map(g => `<td><b>${g.brier.toFixed(3).replace('.', ',')}</b> <span class="soluk">(hep lig ortalaması: ${g.brierSabit.toFixed(3).replace('.', ',')})</span></td>`).join('')}</tr>`
+      + '</tbody></table></div>'
+      + '<p class="kucuk">Tahminler, her maça sadece lig ortalamasını söylemekten biraz daha isabetli. Ama fark küçük: korner ve kart sayısı çok dalgalı, tek maçta neredeyse her şey olabilir.</p>';
+  }
+
   function karneCiz() {
     if (durum.karne) { karneGoster(); return; }
     $('#karne-icerik').innerHTML = '<p class="bekle">Bu sezonun maçları tek tek yeniden hesaplanıyor…</p>';
     setTimeout(() => {
       const ligler = Object.values(LIG).map(L => ({ kod: L.kod, bu: L.bu, onceki: L.onceki, yukselenler: L.yukselenler }));
       const kayitlar = M.geriTest(ligler);
-      durum.karne = { kayitlar, S: M.stratejiler(kayitlar, gunKey), is: M.isabet(kayitlar), kal: M.kalibrasyon(kayitlar) };
+      const ekKayit = M.ekGeriTest(ligler);
+      const ek = [['İlk yarı', M.IY_SIRASI], ['Korner', M.KORNER_SIRASI], ['Kart', M.KART_SIRASI]].map(([ad, k]) => ({ ad, ...M.ekKalibrasyon(ekKayit, k) }));
+      durum.karne = { kayitlar, S: M.stratejiler(kayitlar, gunKey), is: M.isabet(kayitlar), kal: M.kalibrasyon(kayitlar), ek };
       karneGoster();
     }, 40);
   }
@@ -823,6 +902,7 @@
       + '<p class="soluk kucuk" style="margin-top:0">Oranlardan çıkan ihtimal ile o sonucun gerçekte ne sıklıkla olduğu. İki sütun birbirine yakınsa ihtimaller güvenilirdir.</p>'
       + '<div class="kart-kutu tablo-kap"><table><thead><tr><th>Söylenen ihtimal</th><th>Ortalama söylenen</th><th>Gerçekleşen</th><th>Sonuç sayısı</th></tr></thead>'
       + `<tbody>${kalSatir}</tbody></table></div>`
+      + ekKarneHTML(durum.karne.ek)
       + `<div class="bilgi-kutu"><b>Ne anlama geliyor?</b><ul>${notlar.map(n => `<li>${n}</li>`).join('')}</ul></div>`;
     karneGrafik();
   }
