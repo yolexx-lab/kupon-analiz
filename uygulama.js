@@ -124,7 +124,7 @@
       if (!mac) continue;
       x.p = mac.a.p[x.k];
       x.ortOran = mac.pz.ort[x.k] || null;
-      if (!x.oranElle) x.oran = x.ortOran || (x.tahmini ? tahminiOran(mac, x.k) : null);
+      if (!x.oranElle) { x.oran = x.ortOran || tahminiOran(mac, x.k); x.tahmini = !x.ortOran; }
     }
     kuponKaydet();
   }
@@ -557,7 +557,7 @@
       durum.kupon.splice(i, 1);
     } else if (mac) {
       const o = mac.pz && mac.pz.ort ? mac.pz.ort[k] || null : null;
-      const oge = { key, k, ev: mac.ev, dep: mac.dep, kod: mac.kod, t: mac.t, p: mac.a.p[k], ortOran: o, oran: o, oranElle: false };
+      const oge = { key, k, ev: mac.ev, dep: mac.dep, kod: mac.kod, t: mac.t, p: mac.a.p[k], ortOran: o, oran: o || tahminiOran(mac, k), oranElle: false, tahmini: !o };
       if (i >= 0) durum.kupon[i] = oge; else durum.kupon.push(oge);
     }
     kuponDegisti();
@@ -578,7 +578,7 @@
   const SITE_ADRESI = 'https://yolexx-lab.github.io/kupon-analiz/';
   function paylasimLinki() {
     const taban = WEB ? location.origin + location.pathname : SITE_ADRESI;
-    const veri = durum.kupon.filter(x => !String(x.key).startsWith('elle|')).map(x => [x.key, x.k, x.oran ? Math.round(x.oran * 100) / 100 : 0]);
+    const veri = durum.kupon.filter(x => !String(x.key).startsWith('elle|')).map(x => [x.key, x.k, x.oran && !x.tahmini ? Math.round(x.oran * 100) / 100 : 0]);
     return veri.length ? taban + '#kupon=' + encodeURIComponent(JSON.stringify(veri)) : null;
   }
   async function kuponPaylas() {
@@ -614,7 +614,7 @@
       const mac = MAC_KEY.get(key);
       if (!mac || !M.SECIMLER[k] || yeni.some(x => x.key === key)) continue;
       const ort = mac.pz && mac.pz.ort ? mac.pz.ort[k] || null : null;
-      yeni.push({ key, k, ev: mac.ev, dep: mac.dep, kod: mac.kod, t: mac.t, p: mac.a.p[k], ortOran: ort, oran: oran > 1 ? oran : ort, oranElle: oran > 1 && oran !== ort, tahmini: false });
+      yeni.push({ key, k, ev: mac.ev, dep: mac.dep, kod: mac.kod, t: mac.t, p: mac.a.p[k], ortOran: ort, oran: oran > 1 ? oran : ort || tahminiOran(mac, k), oranElle: oran > 1 && oran !== ort, tahmini: !(oran > 1) && !ort });
     }
     history.replaceState(null, '', location.pathname + location.search);
     const kutu = $('#k-gelen');
@@ -641,7 +641,7 @@
     }
     $('#k-liste').innerHTML = durum.kupon.map((x, i) => '<div class="k-satir"><div>'
       + `<div class="k-mac">${esc(x.ev)} – ${esc(x.dep)}</div>`
-      + `<div class="k-sec">${esc(M.SECIMLER[x.k].ad)} · ihtimal <b>${fP(x.p)}</b> · adil oran ${fO(1 / x.p)}${x.tahmini ? ' · <span class="eksi">oran tahmini, iddaa oranını yaz</span>' : ''}</div></div>`
+      + `<div class="k-sec">${esc(M.SECIMLER[x.k].ad)} · ihtimal <b>${fP(x.p)}</b> · adil oran ${fO(1 / x.p)}${x.tahmini ? ' · <span class="eksi">≈ tahmini oran, gerçek oranı biliyorsan değiştir</span>' : ''}</div></div>`
       + `<input class="k-oran" data-i="${i}" inputmode="decimal" placeholder="oran" aria-label="${esc(x.ev)} – ${esc(x.dep)} oranı" value="${x.oran ? fO(x.oran) : ''}">`
       + `<button class="k-sil" data-i="${i}" aria-label="Kupondan çıkar" title="Kupondan çıkar">×</button></div>`).join('');
     ozetCiz();
@@ -655,7 +655,7 @@
     const tamOran = k.every(x => x.oran);
     const oran = tamOran ? k.reduce((a, x) => a * x.oran, 1) : null;
     let h = '<div class="k-istatler">'
-      + `<div><span>Toplam oran</span><b>${oran ? fO(oran) : '–'}</b></div>`
+      + `<div><span>Toplam oran</span><b>${oran ? (k.some(x => x.tahmini) ? '≈' : '') + fO(oran) : '–'}</b></div>`
       + `<div><span>Olası kazanç</span><b>${oran ? fTL(tutar * oran) : '–'}</b></div>`
       + `<div><span>Tutma ihtimali</span><b>${fP(P)}</b></div></div>`;
     h += P >= 0.5
