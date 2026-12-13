@@ -64,6 +64,7 @@
     tutar: depo.al('ka-tutar', 100),
     sh: { hedef: 3, gun: null, max: 4, guven: 0.6, tur: 'hepsi', sonuc: [] },
     karne: null,
+    deneme: depo.al('ka-deneme', []),
   };
   if (!Array.isArray(durum.kupon)) durum.kupon = [];
   if (!(durum.tutar >= 0)) durum.tutar = 100;
@@ -234,8 +235,16 @@
     const g = (a, b) => `<div class="grup">${KART.slice(a, b).map(([k, e]) => secimButonu(mac, k, e)).join('')}</div>`;
     return `<div class="secimler">${g(0, 3)}${g(3, 5)}${g(5, 7)}</div>` + ekOzet(mac);
   }
+  // Favorinin kazandığı kombinelerden en yüksek ihtimallisi
+  function enIyiKombine(mac) {
+    const p = mac.a.p, f = p['1'] >= p['2'] ? '1' : '2';
+    const l = ['U25', 'A25', 'KGV', 'KGY'].map(k => f + '_' + k).filter(k => p[k] >= 0.4);
+    return l.length ? l.reduce((a, b) => (p[b] > p[a] ? b : a)) : null;
+  }
   function ekOzet(mac) {
     const ek = mac.a.ek || {}, p = mac.a.p, parca = [];
+    const kb = enIyiKombine(mac);
+    if (kb) parca.push(`Kombine: <b>${esc(M.SECIMLER[kb].ad)} ${fP(p[kb])}</b>`);
     if (p.IYU05 !== undefined) parca.push(`İlk yarı gol: <b>${fP(p.IYU05)}</b>`);
     if (ek.korner) parca.push(`Beklenen korner: <b>${fG(ek.korner.l + ek.korner.m)}</b> <span class="soluk">(9,5 Üst ${fP(p.KU95)})</span>`);
     if (ek.kart) parca.push(`Beklenen kart: <b>${fG(ek.kart.l + ek.kart.m)}</b> <span class="soluk">(4,5 Üst ${fP(p.KTU45)})</span>`);
@@ -340,11 +349,12 @@
       return `<div class="bolum"><h4>${baslik}</h4>${alt ? `<p class="soluk kucuk">${alt}</p>` : ''}<div class="tablo-kap"><table class="sik"><thead><tr><th class="sol">Seçim</th><th>İhtimal</th><th>Adil oran</th><th></th></tr></thead><tbody>${satir}</tbody></table></div></div>`;
     };
     const say = (b, ad) => (b ? `Beklenen ${ad}: <b>${fG(b.l)} – ${fG(b.m)}</b> (toplam ${fG(b.l + b.m)})${b.yaklasik ? ' · takımlar farklı liglerden, yaklaşık' : ''}` : '');
-    const h = tablo('İlk yarı', ek.iy ? `Beklenen ilk yarı golü: <b>${fG(ek.iy.l)} – ${fG(ek.iy.m)}</b>` : '', M.IY_SIRASI)
+    const h = tablo('Kombine (aynı maçta iki seçim)', 'İki şartın birlikte tutma ihtimali. Tek tek ihtimallerin çarpımı değildir, skor ihtimallerinden hesaplanır.', M.KOMBI_SIRASI)
+      + tablo('İlk yarı', ek.iy ? `Beklenen ilk yarı golü: <b>${fG(ek.iy.l)} – ${fG(ek.iy.m)}</b>` : '', M.IY_SIRASI)
       + tablo('Korner', say(ek.korner, 'korner'), M.KORNER_SIRASI)
       + tablo('Kart (sarı + kırmızı)', say(ek.kart, 'kart'), M.KART_SIRASI);
     if (!h) return '';
-    return h + '<p class="soluk kucuk">Bu bahislerin oranı veride yok; ihtimaller takımların bu ve geçen sezonki korner, kart ve ilk yarı istatistiklerinden hesaplandı. Ne kadar isabetli olduğunu Karne sekmesinde görebilirsin. Kart sayısı hakemden de çok etkilenir, model hakemi bilmiyor.</p>';
+    return h + '<p class="soluk kucuk">Bu bahislerin oranı veride yok; ihtimaller kombinede skor dağılımından, diğerlerinde takımların bu ve geçen sezonki korner, kart ve ilk yarı istatistiklerinden hesaplandı. Ne kadar isabetli olduğunu Karne sekmesinde görebilirsin. Kart sayısı hakemden de çok etkilenir, model hakemi bilmiyor.</p>';
   }
 
   // ---------- Derin analiz: geçmiş karşılaşmalar, son maçlar, iç saha/deplasman, fikstür, puan durumu ----------
@@ -554,7 +564,7 @@
   }
 
   function isaretleriGuncelle() {
-    $$('.sec, .ekle').forEach(b => {
+    $$('.sec, .ekle[data-k]').forEach(b => {
       const s = seciliMi(b.dataset.key, b.dataset.k);
       b.setAttribute('aria-pressed', String(s));
       if (b.classList.contains('ekle')) b.textContent = s ? 'Kuponda' : 'Ekle';
@@ -622,6 +632,7 @@
     $('#k-say').textContent = n ? `(${n})` : '';
     $('#k-temizle').hidden = !n;
     $('#k-paylas').hidden = !n;
+    $('#k-dene').hidden = !n;
     $('#k-paylas-not').hidden = true;
     if (!n) {
       $('#k-liste').innerHTML = '<p class="bos">Henüz seçim yok. Maç listesinden bir seçeneğe tıkla.</p>';
@@ -788,9 +799,10 @@
 
   const GUVEN = [[0.5, '%50 ve üstü'], [0.6, '%60 ve üstü'], [0.7, '%70 ve üstü']];
   const TURLER = [
-    ['hepsi', 'Hepsi', ['1', 'X', '2', '1X', 'X2', '12', 'U15', 'A15', 'U25', 'A25', 'U35', 'A35', 'KGV', 'KGY'].concat(M.IY_SIRASI, M.KORNER_SIRASI, M.KART_SIRASI)],
+    ['hepsi', 'Hepsi', ['1', 'X', '2', '1X', 'X2', '12', 'U15', 'A15', 'U25', 'A25', 'U35', 'A35', 'KGV', 'KGY'].concat(M.KOMBI_SIRASI, M.IY_SIRASI, M.KORNER_SIRASI, M.KART_SIRASI)],
     ['ms', 'Maç sonucu / Çifte şans', ['1', 'X', '2', '1X', 'X2', '12']],
     ['gol', 'Gol (Alt/Üst, KG)', ['U15', 'A15', 'U25', 'A25', 'U35', 'A35', 'KGV', 'KGY']],
+    ['kombi', 'Kombine', M.KOMBI_SIRASI],
     ['iy', 'İlk yarı', M.IY_SIRASI],
     ['korner', 'Korner', M.KORNER_SIRASI],
     ['kart', 'Kart', M.KART_SIRASI],
@@ -993,6 +1005,134 @@
     alan.addEventListener('pointerleave', () => { cizgi.setAttribute('visibility', 'hidden'); ipucu.style.display = 'none'; });
   }
 
+  // ---------- Günün Analizi: gerekçeli seçimler (bahis oranına ve hedef orana bakmadan) ----------
+  function analizEt(mac) {
+    if (mac.analiz !== undefined) return mac.analiz;
+    const L = LIG[mac.kod];
+    if (!L || !mac.evT || !mac.depT || !mac.a.model) return (mac.analiz = { secim: null, yetersiz: true });
+    if (!L.tum) { L.tum = L.onceki.concat(L.bu); L.dizin = M.takimDizini(L.tum); }
+    return (mac.analiz = M.gerekceliAnaliz(L.dizin, L.tum, mac.evT.ad, mac.depT.ad, mac.t, mac.a.model));
+  }
+  // Seçimin ev sahibi / deplasman açısından anlamı
+  const ANLAM = {
+    '1': ['kazandı', 'kaybetti'], '2': ['kaybetti', 'kazandı'],
+    '1X': ['kaybetmedi', 'kazanamadı'], X2: ['kazanamadı', 'kaybetmedi'],
+    U25: ['en az 3 gol çıktı', 'en az 3 gol çıktı'], A25: ['en fazla 2 gol çıktı', 'en fazla 2 gol çıktı'],
+    KGV: ['iki takım da gol attı', 'iki takım da gol attı'], KGY: ['en az bir takım gol atamadı', 'en az bir takım gol atamadı'],
+  };
+  for (const k of M.KOMBI_SIRASI) { const [a, b] = k.split('_'); ANLAM[k] = [0, 1].map(i => ANLAM[a][i] + ' ve ' + ANLAM[b][i]); }
+  function analizKarti(mac) {
+    const s = analizEt(mac).secim, L = LIG[mac.kod];
+    const [eA, dA] = ANLAM[s.k], ev = esc(mac.ev), dep = esc(mac.dep);
+    const once = ad => (L.dizin.get(ad) || []).filter(m => m.t < mac.t);
+    const E = once(mac.evT.ad), D = once(mac.depT.ad);
+    const eS = istatistik(E.filter(m => m.ev === mac.evT.ad).slice(0, 10), mac.evT.ad);
+    const dS = istatistik(D.filter(m => m.dep === mac.depT.ad).slice(0, 10), mac.depT.ad);
+    const neden = [
+      `<b>Saha:</b> ${ev} son ${s.evSaha[1]} iç saha maçının ${s.evSaha[0]} tanesinde ${eA}. ${dep} son ${s.depSaha[1]} deplasman maçının ${s.depSaha[0]} tanesinde ${dA}.`,
+      `<b>Form:</b> ${ev} son ${s.evForm[1]} maçının ${s.evForm[0]} tanesinde ${eA}, ${dep} son ${s.depForm[1]} maçının ${s.depForm[0]} tanesinde ${dA}.`,
+      `<b>Gol:</b> ${ev} iç sahada maç başına ${fG(eS.at / eS.n)} atıp ${fG(eS.ye / eS.n)} yiyor. ${dep} deplasmanda ${fG(dS.at / dS.n)} atıp ${fG(dS.ye / dS.n)} yiyor.`,
+      `<b>Takım gücü:</b> gol modeli bu sonuca ${fP(s.modelP)} veriyor. Ligde ortalama bir maçta bu oran ${fP(s.lig)}.`,
+    ];
+    const risk = [];
+    const p = mac.a.p[s.k];
+    if (mac.a.kaynak === 'piyasa' && s.modelP - p >= 0.07) risk.push(`Bahis oranları daha temkinli: ${fP(p)}. Sakatlık ya da kadro haberi gibi burada görünmeyen bir sebep olabilir.`);
+    const ara = E.filter(m => m.ev === mac.depT.ad || m.dep === mac.depT.ad);
+    if (ara.length) {
+      const n = ara.filter(m => (m.ev === mac.evT.ad ? M.tuttuMu(s.k, m.eg, m.dg) : M.tuttuMu(s.k, m.dg, m.eg))).length;
+      if (n === 0) risk.push(`Aralarındaki son ${ara.length} maçta bu sonuç hiç çıkmadı.`);
+      else neden.push(`<b>Aralarındaki maçlar:</b> son ${ara.length} maçın ${n} tanesinde bu sonuç çıktı.`);
+    }
+    for (const [x, ad] of [[E[0], ev], [D[0], dep]]) {
+      const g = x ? Math.floor((mac.t - x.t) / 864e5) : 99;
+      if (g <= 3) risk.push(`${ad} ${g} gün önce maç oynadı, yorgun olabilir.`);
+    }
+    risk.push(`Bu seçim ortalama 10 maçın ${Math.max(1, Math.round((1 - p) * 10))} tanesinde tutmaz. Sakatlık ve ceza bilgisi sitede yok, maçtan önce kadroya bak.`);
+    const sec = seciliMi(mac.key, s.k), kb = enIyiKombine(mac);
+    return `<article class="mac yorum"><div class="mac-ust"><span class="saat">${mac.saatVar ? saatFmt.format(new Date(mac.t)) : ''}</span><span class="nokta">·</span><span>${esc(gunEtiketi(gunKey(mac.t)))}</span><span class="nokta">·</span><span>${esc(ligKisa(mac.kod))}</span></div>`
+      + `<div class="takimlar"><span>${siraRozeti(mac.evT, mac.kod)}${ev}</span><span class="vs">–</span><span>${siraRozeti(mac.depT, mac.kod)}${dep}</span></div>`
+      + `<p class="yorum-secim"><b>${esc(M.SECIMLER[s.k].uzun)}</b> <span class="soluk">(${esc(M.SECIMLER[s.k].ad)})</span> · ihtimal <b>${fP(p)}</b></p>`
+      + (kb && kb !== s.k ? `<p class="kucuk yorum-kombi">Kombine seçenek: <b>${esc(M.SECIMLER[kb].ad)}</b> · ihtimal <b>${fP(mac.a.p[kb])}</b> <button class="ekle" data-key="${esc(mac.key)}" data-k="${kb}" aria-pressed="${seciliMi(mac.key, kb)}">${seciliMi(mac.key, kb) ? 'Kuponda' : 'Ekle'}</button></p>` : '')
+      + `<h4>Neden?</h4><ul class="duz-liste kucuk">${neden.map(x => `<li>${x}</li>`).join('')}</ul>`
+      + `<h4>Ne ters gidebilir?</h4><ul class="duz-liste kucuk">${risk.map(x => `<li>${x}</li>`).join('')}</ul>`
+      + `<div class="yorum-alt"><button class="ekle" data-key="${esc(mac.key)}" data-k="${s.k}" aria-pressed="${sec}">${sec ? 'Kuponda' : 'Ekle'}</button><button class="link-buton" data-yo-git="${esc(mac.key)}">Tüm istatistikler</button></div></article>`;
+  }
+  function yorumCiz() {
+    const gunler = gunleriAl(), bugun = gunKey(Date.now());
+    if (!gunler.includes(durum.yoGun)) durum.yoGun = gunler.includes(bugun) ? bugun : gunler[0];
+    $('#yo-gun').innerHTML = gunler.map(g => `<button class="cip" data-yo-gun="${g}" aria-pressed="${g === durum.yoGun}">${esc(gunEtiketi(g))}</button>`).join('');
+    const liste = MACLAR.filter(m => gunKey(m.t) === durum.yoGun);
+    const secili = liste.filter(m => analizEt(m).secim).sort((a, b) => b.analiz.secim.fark - a.analiz.secim.fark);
+    const celiski = liste.filter(m => !m.analiz.secim && !m.analiz.yetersiz), eksik = liste.filter(m => m.analiz.yetersiz);
+    const adlar = l => l.map(m => `${esc(m.ev)} – ${esc(m.dep)}`).join(', ');
+    $('#yo-sonuc').innerHTML = `<p><b>${liste.length} maç incelendi, ${secili.length} tanesinde veriler aynı yönü gösteriyor.</b></p>`
+      + secili.map(analizKarti).join('')
+      + (celiski.length ? `<details class="bolum"><summary>Pas geçilen ${celiski.length} maç: veriler çelişiyor ya da belirgin bir şey söylemiyor</summary><p class="kucuk">${adlar(celiski)}</p></details>` : '')
+      + (eksik.length ? `<details class="bolum"><summary>Analiz edilemeyen ${eksik.length} maç: takımların karşılaştırılabilir lig verisi yok</summary><p class="kucuk">${adlar(eksik)}</p></details>` : '');
+    if (durum.yoTest) return;
+    setTimeout(() => {
+      const ligler = Object.values(LIG);
+      const r = durum.yoTest = M.analizGeriTest(M.geriTest(ligler), ligler);
+      if (!r.sayi) return;
+      $('#yo-test').innerHTML = `<b>Bu yöntem ne kadar tutuyor?</b><p>Bu sezonun ${fS(r.mac)} maçında denendi, her maçta yalnızca maçtan önceki veriler kullanıldı. ${fS(r.sayi)} maçta seçim yaptı, <b>${fP(r.tutan / r.sayi)}</b> tuttu.`
+        + (r.piyasaN ? ` Bahis oranlarıyla karşılaştırılabilen ${fS(r.piyasaN)} seçimde ${fP(r.piyasaTutan / r.piyasaN)} tuttu, oranlar da zaten ${fP(r.piyasaP / r.piyasaN)} diyordu; yani analiz piyasadan daha iyi bilmiyor.` : '')
+        + (r.oranli ? ` Oranı bilinen ${fS(r.oranli)} seçim tek tek oynansaydı 100 TL başına sonuç: ${sonucHucre(r.donen / r.oranli - 1)}.` : '') + '</p>';
+      $('#yo-test').hidden = false;
+    }, 40);
+  }
+
+  // ---------- Deneme kuponları: para yatırmadan takip ----------
+  if (!Array.isArray(durum.deneme)) durum.deneme = [];
+  function denemeKaydet() {
+    if (!durum.kupon.length) return;
+    durum.deneme.unshift({
+      t: Date.now(), tutar: durum.tutar || 100,
+      ayaklar: durum.kupon.map(x => {
+        const mac = MAC_KEY.get(x.key) || ELLE.get(x.key);
+        const T = mac && mac.evT && mac.depT && mac.evT.kod === mac.depT.kod && mac.t ? { kod: mac.evT.kod, ev: mac.evT.ad, dep: mac.depT.ad } : null;
+        const tahmini = !x.oran || !!x.tahmini;
+        return { ev: x.ev, dep: x.dep, k: x.k, t: x.t, p: x.p, oran: x.oran || (mac ? tahminiOran(mac, x.k) : 1 / x.p), tahmini, T, sonuc: null };
+      }),
+    });
+    depo.koy('ka-deneme', durum.deneme);
+    sekmeAc('deneme');
+    $('#s-deneme').scrollIntoView({ behavior: 'smooth' });
+  }
+  // Lig maçlarının sonucu veriye girince ayakları kendiliğinden sonuçlandırır
+  function denemeSonuclandir() {
+    for (const d of durum.deneme) for (const a of d.ayaklar) {
+      if (a.elle || a.sonuc !== null || !a.T || !LIG[a.T.kod]) continue;
+      const m = LIG[a.T.kod].bu.find(x => x.bitti && x.ev === a.T.ev && x.dep === a.T.dep && Math.abs(x.t - a.t) < 3 * 864e5);
+      if (!m) continue;
+      a.skor = m.eg + '-' + m.dg;
+      const iy = M.IY_SIRASI.includes(a.k), kr = M.KORNER_SIRASI.includes(a.k), kt = M.KART_SIRASI.includes(a.k);
+      if ((iy && m.iyE === null) || (kr && m.kE === null) || (kt && m.ktE === null)) continue;
+      a.sonuc = iy || kr || kt ? M.ekTuttuMu(a.k, m) : M.tuttuMu(a.k, m.eg, m.dg);
+    }
+    depo.koy('ka-deneme', durum.deneme);
+  }
+  function denemeCiz() {
+    denemeSonuclandir();
+    const L = durum.deneme.map((d, i) => {
+      const s = d.ayaklar.map(a => a.sonuc);
+      return { d, i, oran: d.ayaklar.reduce((x, a) => x * a.oran, 1), p: d.ayaklar.reduce((x, a) => x * a.p, 1), durum: s.includes(false) ? 'yatti' : s.every(v => v === true) ? 'tuttu' : 'bekliyor' };
+    });
+    const kutu = $('#dn-icerik');
+    if (!L.length) { kutu.innerHTML = '<div class="bos-kutu"><b>Henüz deneme kuponun yok.</b><p>Maçlardan bir kupon kur, sağdaki kupon panelinde <b>Para yatırmadan dene</b> düğmesine bas.</p></div>'; return; }
+    const biten = L.filter(x => x.durum !== 'bekliyor'), tutan = biten.filter(x => x.durum === 'tuttu');
+    const yat = biten.reduce((s, x) => s + x.d.tutar, 0), don = tutan.reduce((s, x) => s + x.d.tutar * x.oran, 0), net = don - yat;
+    const beklenen = biten.reduce((s, x) => s + x.p, 0);
+    const AD = { tuttu: ['Tuttu', 'arti'], yatti: ['Yattı', 'eksi'], bekliyor: ['Bekliyor', 'soluk'] };
+    kutu.innerHTML = '<div class="istatlar">'
+      + `<div class="istat"><span>Sonuçlanan kupon</span><b>${tutan.length} / ${biten.length} tuttu</b><small>İhtimallere göre beklenen: ${beklenen.toLocaleString('tr-TR', { maximumFractionDigits: 1 })}</small></div>`
+      + `<div class="istat"><span>Sanal yatırılan</span><b>${fTL(yat)}</b><small>Gerçek para değil</small></div>`
+      + `<div class="istat"><span>Gerçek oynasaydın</span><b class="${net < 0 ? 'eksi' : 'arti'}">${net < 0 ? '−' : '+'}${fTL(Math.abs(net))}</b><small>Oranlar kaydettiğin andaki gibi</small></div></div>`
+      + L.map(x => `<article class="mac dn"><div class="mac-ust"><span>${uzunFmt.format(new Date(x.d.t))}</span><span class="nokta">·</span><span>${fTL(x.d.tutar)} (sanal)</span><span class="nokta">·</span><b class="${AD[x.durum][1]}">${AD[x.durum][0]}</b></div><ul class="duz-liste kucuk">`
+        + x.d.ayaklar.map((a, j) => `<li>${esc(a.ev)} – ${esc(a.dep)}: <b>${esc(M.SECIMLER[a.k] ? M.SECIMLER[a.k].ad : a.k)}</b> · ihtimal ${fP(a.p)} · oran ${a.tahmini ? '≈' : ''}${fO(a.oran)}${a.skor ? ' · skor <b>' + esc(a.skor) + '</b>' : ''} `
+          + [[1, 'Tuttu'], [0, 'Yattı']].map(([v, y]) => `<button class="ekle" data-dn-sonuc="${x.i}|${j}|${v}" aria-pressed="${a.sonuc === !!v}">${y}</button>`).join(' ') + '</li>').join('')
+        + `</ul><div class="yorum-alt"><span>Toplam oran <b>${fO(x.oran)}</b></span><span>Tutma ihtimali <b>${fP(x.p)}</b></span><button class="link-buton" data-dn-sil="${x.i}">Sil</button></div></article>`).join('');
+  }
+
   // ---------- Sekmeler ----------
   function sekmeAc(ad) {
     if (!$('#s-' + ad)) ad = 'maclar';
@@ -1001,6 +1141,8 @@
     $$('#icerik > section').forEach(s => { s.hidden = s.id !== 's-' + ad; });
     if (ad === 'sihirbaz') sihirbazCiz();
     if (ad === 'karne') karneCiz();
+    if (ad === 'yorum') yorumCiz();
+    if (ad === 'deneme') denemeCiz();
   }
 
   // ---------- Olaylar ----------
@@ -1008,11 +1150,16 @@
     const h = e.target.closest('button');
     if (!h) return;
     const d = h.dataset;
-    if (h.matches('.sec, .ekle')) secimDegistir(d.key, d.k);
+    if (h.matches('.sec, .ekle[data-k]')) secimDegistir(d.key, d.k);
     else if (h.matches('.detay-ac')) detayDegistir(d.key);
     else if (h.matches('.k-sil')) { durum.kupon.splice(+d.i, 1); kuponDegisti(); }
     else if (d.gun) { durum.gun = d.gun; maclarCiz(); }
     else if (d.git) macaGit(d.git);
+    else if (d.yoGun) { durum.yoGun = d.yoGun; yorumCiz(); }
+    else if (d.yoGit) {
+      durum.gun = gunKey(MAC_KEY.get(d.yoGit).t); durum.lig = 'hepsi'; durum.ara = ''; $('#ara').value = '';
+      sekmeAc('maclar'); maclarCiz(); macaGit(d.yoGit);
+    }
     else if (d.sekme) sekmeAc(d.sekme);
     else if (d.sekmeGit) { sekmeAc(d.sekmeGit); window.scrollTo({ top: 0, behavior: 'smooth' }); }
     else if (d.shHedef) { durum.sh.hedef = +d.shHedef; sihirbazCiz(); }
@@ -1023,6 +1170,13 @@
     else if (d.shKullan) sihirbazKullan(+d.shKullan);
     else if (h.id === 'k-temizle') { durum.kupon = []; $('#k-gelen').hidden = true; kuponDegisti(); }
     else if (h.id === 'k-paylas') kuponPaylas();
+    else if (h.id === 'k-dene') denemeKaydet();
+    else if (d.dnSonuc) {
+      const [i, j, v] = d.dnSonuc.split('|').map(Number), a = durum.deneme[i].ayaklar[j];
+      a.sonuc = a.sonuc === !!v ? null : !!v; a.elle = a.sonuc !== null;
+      depo.koy('ka-deneme', durum.deneme); denemeCiz();
+    }
+    else if (d.dnSil !== undefined) { durum.deneme.splice(+d.dnSil, 1); depo.koy('ka-deneme', durum.deneme); denemeCiz(); }
     else if (h.id === 'ipucu-kapat') { $('#ipucu').hidden = true; depo.koy('ka-ipucu-kapali', true); }
     else if (h.id === 'kupon-git') $('#kupon').scrollIntoView({ behavior: 'smooth', block: 'start' });
     else if (h.id === 'ma-analiz') elleAnaliz();

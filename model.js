@@ -90,6 +90,12 @@
     KTU55: { ad: 'Kart 5,5 Üst', uzun: 'En az 6 kart' },
     KTA55: { ad: 'Kart 5,5 Alt', uzun: 'En fazla 5 kart' },
   };
+  // Kombine: iki seçim aynı maçta birlikte. Anahtar: '2_U25' = MS 2 ve 2,5 Üst
+  const KOMBI_SIRASI = ['1_U25', '1_A25', '2_U25', '2_A25', '1_KGV', '1_KGY', '2_KGV', '2_KGY', '1X_U25', '1X_A25', 'X2_U25', 'X2_A25'];
+  for (const k of KOMBI_SIRASI) {
+    const [a, b] = k.split('_').map(q => SECIMLER[q]);
+    SECIMLER[k] = { ad: a.ad + ' + ' + b.ad, uzun: a.uzun + ' ve ' + b.uzun.charAt(0).toLocaleLowerCase('tr') + b.uzun.slice(1) };
+  }
   const IY_SIRASI = ['IY1', 'IYX', 'IY2', 'IYU05', 'IYA05', 'IYU15', 'IYA15'];
   const KORNER_SIRASI = ['KU85', 'KA85', 'KU95', 'KA95', 'KU105', 'KA105', 'K1', 'KX', 'K2'];
   const KART_SIRASI = ['KTU35', 'KTA35', 'KTU45', 'KTA45', 'KTU55', 'KTA55'];
@@ -465,6 +471,17 @@
       U15: u15, A15: 1 - u15, U25: u25, A25: 1 - u25, U35: u35, A35: 1 - u35, KGV: kg, KGY: 1 - kg,
     };
   }
+  // Kombine ihtimaller doğrudan skor tablosundan: iki şartı birden sağlayan skorların toplamı
+  function kombiOlasilik(M, p) {
+    const out = {};
+    for (const k of KOMBI_SIRASI) {
+      let s = 0;
+      for (let i = 0; i < NN; i++) for (let j = 0; j < NN; j++) if (tuttuMu(k, i, j)) s += M[i * NN + j];
+      const [a, b] = k.split('_');
+      out[k] = p ? Math.min(s, p[a], p[b]) : s;
+    }
+    return out;
+  }
   function enOlasiSkorlar(M, adet) {
     const l = [];
     for (let i = 0; i < NN; i++) for (let j = 0; j < NN; j++) l.push({ e: i, d: j, p: M[i * NN + j] });
@@ -514,6 +531,8 @@
     } else {
       return null;
     }
+    if (model) Object.assign(model, kombiOlasilik(skorMatrisi(mg.l, mg.m, rho)));
+    if (p !== model) Object.assign(p, kombiOlasilik(skorMatrisi(gol.l, gol.m, rho), p));
     return { p, model, modelGol: mg, gol, kaynak, skorlar: enOlasiSkorlar(skorMatrisi(gol.l, gol.m, rho), 6) };
   }
 
@@ -727,6 +746,7 @@
 
   // ---------- Sonuçlar ----------
   function tuttuMu(k, e, d) {
+    if (k.includes('_')) return k.split('_').every(q => tuttuMu(q, e, d));
     switch (k) {
       case '1': return e > d;
       case 'X': return e === d;
@@ -791,10 +811,11 @@
         if (md) son = md;
         for (const m of gruplar.get(h)) {
           const mg = modelGol(md, m.ev, m.dep);
+          const mM = mg ? skorMatrisi(mg.l, mg.m, md.rho) : null;
           const pz = m.piyasa;
           kayitlar.push({
             lig: L.kod, t: m.t, ev: m.ev, dep: m.dep, eg: m.eg, dg: m.dg,
-            model: mg ? matrisOlasilik(skorMatrisi(mg.l, mg.m, md.rho)) : null,
+            model: mM ? Object.assign(matrisOlasilik(mM), kombiOlasilik(mM)) : null,
             adil: pz.ms ? {
               '1': pz.ms[0], X: pz.ms[1], '2': pz.ms[2],
               U25: pz.ou ? pz.ou[0] : null, A25: pz.ou ? pz.ou[1] : null,
@@ -806,6 +827,76 @@
     }
     kayitlar.sort((a, b) => a.t - b.t);
     return kayitlar;
+  }
+
+  // ---------- Gerekçeli maç analizi ----------
+  // Seçim bahis oranına ya da hedef orana bakmadan yapılır. Üç ayrı veri aynı seçimi desteklemeli:
+  // gol modeli (takım gücü), saha (ev sahibinin iç saha, deplasmanın dış saha maçları), form (son 6 maç).
+  // Lig ortalamasından ne kadar ayrıştığına göre sıralanır; veriler çelişirse seçim yapılmaz.
+  const ANALIZ_SECIM = ['1', '2', '1X', 'X2', 'U25', 'A25', 'KGV', 'KGY'].concat(KOMBI_SIRASI);
+  const ANALIZ_ESIK = 0.55, ANALIZ_FARK = 0.08;
+  function takimDizini(maclar) {
+    const D = new Map();
+    for (const m of maclar) {
+      if (!m.bitti) continue;
+      for (const t of [m.ev, m.dep]) { if (!D.has(t)) D.set(t, []); D.get(t).push(m); }
+    }
+    for (const l of D.values()) l.sort((a, b) => b.t - a.t);
+    return D;
+  }
+  // Takımın maçlarında seçimin (bu maçtaki rolüne çevrilerek) gerçekleşme sayısı
+  function kacTuttu(liste, ad, evRolu, k) {
+    let s = 0;
+    for (const m of liste) {
+      const a = m.ev === ad ? m.eg : m.dg, y = m.ev === ad ? m.dg : m.eg;
+      if (evRolu ? tuttuMu(k, a, y) : tuttuMu(k, y, a)) s++;
+    }
+    return s;
+  }
+  function gerekceliAnaliz(dizin, ligMaclari, ev, dep, t, model) {
+    const once = ad => (dizin.get(ad) || []).filter(m => m.t < t);
+    const E = once(ev), D = once(dep);
+    const saha = { e: E.filter(m => m.ev === ev).slice(0, 10), d: D.filter(m => m.dep === dep).slice(0, 10) };
+    const form = { e: E.slice(0, 6), d: D.slice(0, 6) };
+    if (!model || saha.e.length < 5 || saha.d.length < 5) return { secim: null, yetersiz: true };
+    const taban = ligMaclari.filter(m => m.bitti && m.t < t);
+    if (taban.length < 50) return { secim: null, yetersiz: true };
+    const adaylar = ANALIZ_SECIM.map(k => {
+      const lig = taban.reduce((s, m) => s + (tuttuMu(k, m.eg, m.dg) ? 1 : 0), 0) / taban.length;
+      const oran = g => (kacTuttu(g.e, ev, true, k) + kacTuttu(g.d, dep, false, k)) / (g.e.length + g.d.length);
+      const sahaP = oran(saha), formP = oran(form), modelP = model[k];
+      const puan = 0.5 * modelP + 0.25 * sahaP + 0.25 * formP;
+      const uyum = [modelP, sahaP, formP].every(p => p >= ANALIZ_ESIK && p > lig);
+      return {
+        k, lig, modelP, sahaP, formP, puan, fark: puan - lig, uyum: uyum && puan - lig >= ANALIZ_FARK,
+        evSaha: [kacTuttu(saha.e, ev, true, k), saha.e.length], depSaha: [kacTuttu(saha.d, dep, false, k), saha.d.length],
+        evForm: [kacTuttu(form.e, ev, true, k), form.e.length], depForm: [kacTuttu(form.d, dep, false, k), form.d.length],
+      };
+    });
+    const uygun = adaylar.filter(a => a.uyum).sort((a, b) => b.fark - a.fark);
+    return { secim: uygun[0] || null, adaylar };
+  }
+  // Analizin seçimlerini geçmiş maçlarda ölçer. kayitlar: geriTest çıktısı (haftalık, ileriye bakmadan)
+  function analizGeriTest(kayitlar, ligler) {
+    const L = new Map(ligler.map(l => { const tum = l.onceki.concat(l.bu); return [l.kod, { tum, dizin: takimDizini(tum) }]; }));
+    const out = { mac: 0, sayi: 0, tutan: 0, oranli: 0, donen: 0, piyasaP: 0, piyasaN: 0, piyasaTutan: 0, tur: {} };
+    for (const r of kayitlar) {
+      const l = L.get(r.lig);
+      if (!l || !r.model) continue;
+      out.mac++;
+      const s = gerekceliAnaliz(l.dizin, l.tum, r.ev, r.dep, r.t, r.model).secim;
+      if (!s) continue;
+      const ok = tuttuMu(s.k, r.eg, r.dg);
+      out.sayi++; if (ok) out.tutan++;
+      const T = out.tur[s.k] = out.tur[s.k] || { n: 0, tutan: 0, lig: 0 };
+      T.n++; T.lig += s.lig; if (ok) T.tutan++;
+      const o = r.ort && r.ort[s.k];
+      if (o) { out.oranli++; if (ok) out.donen += o; }
+      const a = r.adil;
+      const p = !a ? null : s.k === '1X' ? a['1'] + a.X : s.k === 'X2' ? a.X + a['2'] : a[s.k];
+      if (p) { out.piyasaN++; out.piyasaP += p; if (ok) out.piyasaTutan++; }
+    }
+    return out;
   }
 
   function stratejiler(kayitlar, gunAnahtari) {
@@ -917,7 +1008,7 @@
   // gol modelinin de desteklediği seçimler, mümkünse gerçek oranı bilinen seçimler ve
   // çeşitlilik (bir türden en fazla yarısı kadar). Bir maçtan en fazla bir seçim.
   const AILE = { '1': 'ms', X: 'ms', '2': 'ms', '1X': 'cs', X2: 'cs', '12': 'cs', KGV: 'kg', KGY: 'kg' };
-  const aile = k => AILE[k] || (k.startsWith('IY') ? 'iy' : k.startsWith('KT') ? 'kt' : /^K[UA0-9X12]/.test(k) ? 'kr' : 'au');
+  const aile = k => k.includes('_') ? 'kb' : AILE[k] || (k.startsWith('IY') ? 'iy' : k.startsWith('KT') ? 'kt' : /^K[UA0-9X12]/.test(k) ? 'kr' : 'au');
   function kuponKur(adaylar, hedef, maxMac) {
     const sonuc = [];
     for (let n = 1; n <= maxMac; n++) {
@@ -1022,7 +1113,8 @@
   }
 
   const api = {
-    LIGLER, KUPALAR, ESPN_KOD, SECIMLER, SECIM_SIRASI, ORANLI, IY_SIRASI, KORNER_SIRASI, KART_SIRASI,
+    LIGLER, KUPALAR, ESPN_KOD, SECIMLER, SECIM_SIRASI, ORANLI, IY_SIRASI, KORNER_SIRASI, KART_SIRASI, KOMBI_SIRASI,
+    takimDizini, gerekceliAnaliz, analizGeriTest,
     sayiModeli, sayiBeklenen, EK_AYAR, sayiOlasilik, iyPayi, ekOlasiliklar, ekTuttuMu, ekGeriTest, ekKalibrasyon,
     csvOku, zamanCoz, adilOlasilik, marj, piyasaOku, maclariOku, amerikanOran, espnOku, sade, takimEsle,
     modelKur, modelGol, skorMatrisi, matrisOlasilik, enOlasiSkorlar, piyasaGol, macAnaliz,
